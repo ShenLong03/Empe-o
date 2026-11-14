@@ -1011,7 +1011,7 @@
     ov.addEventListener("click",function(e){/* click afuera NO cierra: solo X o Cancelar */});
   })();
   /* "Nuevo cliente" lo maneja el modal nativo (IIFE de arriba), no el form clásico. */
-  document.getElementById('cdetail').addEventListener('click',function(e){if(e.target.closest('[data-cedit]')){if(HOST){post({type:"clientePin"});}else if(window.abrirEditCliente){window.abrirEditCliente();}return;}if(e.target.closest('[data-cnew]')){if(window.abrirNuevoEmpeno)window.abrirNuevoEmpeno(csel);return;}var wa=e.target.closest('[data-cwa]');if(wa){var tel=(wa.dataset.cwa||'').replace(/\D/g,'');if(tel.length===8)tel='506'+tel;window.open('https://wa.me/'+tel,'_blank');}});
+  document.getElementById('cdetail').addEventListener('click',function(e){if(e.target.closest('[data-cedit]')){if(window.abrirEditCliente){window.abrirEditCliente();}return;}if(e.target.closest('[data-cnew]')){if(window.abrirNuevoEmpeno)window.abrirNuevoEmpeno(csel);return;}var wa=e.target.closest('[data-cwa]');if(wa){var tel=(wa.dataset.cwa||'').replace(/\D/g,'');if(tel.length===8)tel='506'+tel;window.open('https://wa.me/'+tel,'_blank');}});
 
   /* ---------- CAJA / REPORTES / CONFIG ---------- */
   window.renderCajaMov=function(d){var el=document.getElementById('caja-mov');if(!el)return;var ms=(d&&d.movimientos)||[];
