@@ -2,6 +2,7 @@ using Empeño.CommonEF.Entities;
 using Empeño.CommonEF.Enum;
 using Empeño.WindowsForms.Data;
 using System;
+using System.Data.Entity.SqlServer;
 using System.Linq;
 
 namespace Empeño.WindowsForms.Dashboard
@@ -58,9 +59,12 @@ namespace Empeño.WindowsForms.Dashboard
             bool esNum = int.TryParse(texto, out num);
 
             var b = ctx.Empenos.Where(x => !x.IsDelete);
-            // Coincidencias por texto (id exacto / nombre / cédula / descripción), SIN filtrar aún por estado.
+            // D9: por número, el exacto y los que EMPIEZAN con ese número (1750 -> 1750, 17500...), nunca "contiene".
+            bool porPrefijo = esNum && num > 0 && !texto.StartsWith("0");
+            // Coincidencias por texto (id exacto / id que empieza / nombre / cédula / descripción), SIN filtrar aún por estado.
             var matched = b.Where(x =>
                     (esNum && x.EmpenoId == num)
+                    || (porPrefijo && SqlFunctions.StringConvert((double)x.EmpenoId).Trim().StartsWith(texto))
                     || x.Cliente.Nombre.Contains(texto)
                     || x.Cliente.Identificacion.Contains(texto)
                     || x.Descripcion.Contains(texto));
@@ -79,9 +83,12 @@ namespace Empeño.WindowsForms.Dashboard
                 default: q = matched.Where(x => !x.RetiradoAdministrador && (x.Estado == Estado.Vigente || x.Estado == Estado.Pendiente || x.Estado == Estado.Vencido)); break; // activos
             }
             int total = q.Count();
-            // Si busca un número, el empeño con ESE id exacto va PRIMERO (no enterrado entre coincidencias de cédula/descripción).
+            // Si busca un número, el empeño con ESE id exacto va PRIMERO (no enterrado entre coincidencias de cédula/descripción),
+            // después los que empiezan con ese número y al final las coincidencias de cédula/nombre/descripción.
             IQueryable<Empeno> ordered = esNum
-                ? q.OrderByDescending(x => x.EmpenoId == num).ThenByDescending(x => x.EmpenoId)
+                ? q.OrderByDescending(x => x.EmpenoId == num)
+                    .ThenByDescending(x => porPrefijo && SqlFunctions.StringConvert((double)x.EmpenoId).Trim().StartsWith(texto))
+                    .ThenByDescending(x => x.EmpenoId)
                 : q.OrderByDescending(x => x.EmpenoId);
             var empenos = Proyectar(ordered.Skip(skip).Take(300));
             return new { empenos, counts, total, skip };

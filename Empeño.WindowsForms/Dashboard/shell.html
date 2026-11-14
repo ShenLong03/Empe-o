@@ -495,7 +495,8 @@
     document.getElementById('n-per').textContent=E.filter(function(x){return x.estado==='Perdido'}).length;
     document.getElementById('n-tod').textContent=E.length;}
   function efilter(){var q=eq.trim().toLowerCase();var qn=/^[0-9]+$/.test(q)?parseInt(q,10):null;
-    return E.filter(function(x){return !q||(x.cli+' '+x.ced+' '+x.prenda+' '+x.id).toLowerCase().indexOf(q)>=0||(qn!==null&&x.id===qn);});}
+    // D9: el número de empeño coincide exacto o por INICIO (1750 -> 1750, 17500...), nunca por "contiene" (21750 no).
+    return E.filter(function(x){return !q||(x.cli+' '+x.ced+' '+x.prenda).toLowerCase().indexOf(q)>=0||(qn!==null&&(x.id===qn||String(x.id).indexOf(q)===0));});}
   function badge(e){return '<span class="badge '+bcl(e)+'">'+e+'</span>';}
   function renderEList(){
     if(_listaOculta){
