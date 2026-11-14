@@ -597,6 +597,20 @@ namespace Empeño.WindowsForms.Funciones
             }
             return r;
         }
+        // D1 (documento del cliente): el interes del mes siguiente corre UN DIA DESPUES de cumplido el mes.
+        // Una cuota cuyo periodo arranca HOY o despues todavia no corre: no se exige para poder abonar a capital.
+        // La primera cuota (nace el dia del empeno) siempre cuenta. Tambien neutraliza las cuotas que v2.5.22-2.5.24
+        // ya crearon el mismo dia de corte. El inicio del periodo sale del ancla Fecha.AddMonths(k-1), igual que la
+        // generacion, para que los cortes 29/30/31 no se corran un dia (FechaVencimiento.AddMonths(-1) si se correria).
+        public static bool CuotaAunNoCorre(Empeno empeño, Intereses cuota)
+        {
+            int k = (cuota.FechaVencimiento.Year * 12 + cuota.FechaVencimiento.Month)
+                  - (empeño.Fecha.Year * 12 + empeño.Fecha.Month);
+            if (k < 2)
+                return false;
+            return empeño.Fecha.AddMonths(k - 1).Date >= DateTime.Today;
+        }
+
         public async Task<ReviewResumen> ReviewEmpeños(IProgress<ReviewProgreso> progreso = null)
         {
             var resumen = new ReviewResumen();
@@ -648,7 +662,12 @@ namespace Empeño.WindowsForms.Funciones
                                         ? empeño.Intereses.Max(i => i.FechaVencimiento.Year * 12 + i.FechaVencimiento.Month)
                                         : 0;
                                     
-                                    for (int k = 1; k <= 600 && empeño.Fecha.AddMonths(k - 1).Date <= DateTime.Today; k++)
+                                    // D1: la cuota k >= 2 nace el dia DESPUES del corte (estricto '<'): el dia de corte el
+                                    // cliente paga el mes cumplido y abona sin que le corra el siguiente. La cuota 1 sigue
+                                    // naciendo el mismo dia del empeno ('<=').
+                                    for (int k = 1; k <= 600 && (k == 1
+                                            ? empeño.Fecha.AddMonths(k - 1).Date <= DateTime.Today
+                                            : empeño.Fecha.AddMonths(k - 1).Date < DateTime.Today); k++)
                                     {
                                         DateTime proxima = empeño.Fecha.AddMonths(k);
                                         int claveMes = proxima.Year * 12 + proxima.Month;
@@ -827,7 +846,11 @@ namespace Empeño.WindowsForms.Funciones
                                 ? empeño.Intereses.Max(i => i.FechaVencimiento.Year * 12 + i.FechaVencimiento.Month)
                                 : 0;
                             
-                            for (int k = 1; k <= 600 && empeño.Fecha.AddMonths(k - 1).Date <= DateTime.Today; k++)
+                            // D1: la cuota k >= 2 nace el dia DESPUES del corte (estricto '<'); la cuota 1 sigue
+                            // naciendo el mismo dia del empeno ('<='). Mismo criterio que el barrido masivo.
+                            for (int k = 1; k <= 600 && (k == 1
+                                    ? empeño.Fecha.AddMonths(k - 1).Date <= DateTime.Today
+                                    : empeño.Fecha.AddMonths(k - 1).Date < DateTime.Today); k++)
                             {
                                 DateTime proxima = empeño.Fecha.AddMonths(k);
                                 int claveMes = proxima.Year * 12 + proxima.Month;
