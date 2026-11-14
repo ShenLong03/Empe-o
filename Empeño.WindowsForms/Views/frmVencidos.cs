@@ -456,6 +456,11 @@ namespace Empeño.WindowsForms.Views
 
             var q = _context.Empenos.Where(x => !x.IsDelete
              && x.Estado != Estado.Anulado
+             && x.Estado != Estado.Cancelado
+             && x.Estado != Estado.Retirado
+             && !x.Retirado
+             && !x.RetiradoAdministrador
+             && x.MontoPendiente > 0
              && x.FechaRetiro == null
              && x.FechaRetiroAdministrador == null);
             if (todos)
