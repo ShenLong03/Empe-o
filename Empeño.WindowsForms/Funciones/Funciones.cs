@@ -611,37 +611,20 @@ namespace Empeño.WindowsForms.Funciones
             return empeño.Fecha.AddMonths(k - 1).Date >= DateTime.Today;
         }
 
-        // C1/C2: el vencimiento del empeno se DERIVA de los datos; antes se sumaba/restaba un mes por cada cuota que se
-        // completaba o se anulaba y se desfasaba (meses de menos en empenos creados antes de v2.5.2 con plazo de 1 mes;
-        // meses de mas cuando el pago "completaba" cuotas viejas con residuo de centimos/float, un mes por cada una).
-        //   Vence = Fecha.AddMonths(k + plazo)
-        //   k     = mes, contado desde Fecha, de la ultima cuota PAGADA COMPLETA (saldo menor a 1 colon); 0 si no hay.
-        //   plazo = el mismo del alta: Meses del plan; si el plan no lo define, Configuraciones.Meses; si tampoco, 3.
-        // Ancla fija en Fecha (mismo dia del empeno, AddMonths desde Fecha, nunca encadenado). Si el empeno tiene
-        // prorroga, nunca queda antes de lo que la prorroga otorgo (fecha de la prorroga + dias).
-        // Usa el contexto del LLAMADOR: se llama dentro de la transaccion del cobro y de la anulacion, y abrir otro
-        // DataContext ahi bloquea (ver la regresion de v2.5.4).
-        public static DateTime CalcularVencimiento(DataContext ctx, Empeno empeño)
+        // C1/C2: mueve el vencimiento n meses (n < 0 al anular) partiendo del Vence GUARDADO, que puede ser una edicion
+        // manual y se respeta. n = cuotas que el pago completo de verdad (le aplico >= 1 colon y quedo con saldo < 1).
+        // Si el Vence actual cae en el ancla del empeno (Fecha.AddMonths(m)), se recalcula desde el ancla para no perder
+        // el dia de corte 29/30/31 (31/08 -> 30/11 -> 31/12); si no (editado a mano), se mueve en UNA sola llamada.
+        public static DateTime AvanzarVencimiento(Empeno empeño, int n)
         {
-            var pagadas = ctx.Intereses.Where(i => i.EmpenoId == empeño.EmpenoId).ToList()
-                .Where(i => i.Pagado > 0 && i.MontoTotal - i.Pagado < 1).ToList();
-            int k = pagadas.Count == 0 ? 0 : pagadas.Max(i => (i.FechaVencimiento.Year * 12 + i.FechaVencimiento.Month)
-                                                            - (empeño.Fecha.Year * 12 + empeño.Fecha.Month));
-            if (k < 0) k = 0;
-
-            var plan = ctx.Interes.Find(empeño.InteresId);
-            int plazo = plan != null && plan.Meses > 0 ? plan.Meses : (ctx.Configuraciones.Select(c => (int?)c.Meses).FirstOrDefault() ?? 0);
-            if (plazo <= 0) plazo = 3;
-
-            DateTime vence = empeño.Fecha.Date.AddMonths(k + plazo);
-
-            var prorroga = ctx.Prorrogas.Where(p => p.EmpenoId == empeño.EmpenoId).OrderByDescending(p => p.ProrrogaId).FirstOrDefault();
-            if (prorroga != null && prorroga.DiasProrroga > 0)
-            {
-                DateTime otorgado = prorroga.Fecha.Date.AddDays(prorroga.DiasProrroga);
-                if (otorgado > vence) vence = otorgado;
-            }
-            return vence;
+            if (n == 0)
+                return empeño.FechaVencimiento;
+            DateTime ancla = empeño.Fecha.Date;
+            DateTime actual = empeño.FechaVencimiento;
+            int m = (actual.Year * 12 + actual.Month) - (ancla.Year * 12 + ancla.Month);
+            if (actual.Date == ancla.AddMonths(m))
+                return ancla.AddMonths(m + n);
+            return actual.AddMonths(n);
         }
 
         public async Task<ReviewResumen> ReviewEmpeños(IProgress<ReviewProgreso> progreso = null)

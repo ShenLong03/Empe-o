@@ -2209,10 +2209,17 @@ namespace Empeño.WindowsForms.Views
                         double monto = pago.MontoTotal;
                         var list = _context.Intereses.Where(i => i.PagoId == pago.PagoId).OrderByDescending(i => i.InteresesId).ToList();
 
+                        // C1/C2: se restan SOLO los meses que este pago había sumado: cuotas que estaban completas, a las que
+                        // se les quita >= 1 colon y quedan otra vez con saldo. Antes restaba un mes por cada cuota revertida
+                        // aunque no hubiera estado completa.
+                        int revertidas = 0;
                         foreach (var item in list)
                         {
+                            bool estabaPagada = item.MontoTotal - item.Pagado < 1;
+                            double quitado;
                             if (monto > item.Pagado)
                             {
+                                quitado = item.Pagado;
                                 monto -= item.Pagado;
                                 item.Pagado = 0;
                                 item.PagoId = null;
@@ -2220,13 +2227,17 @@ namespace Empeño.WindowsForms.Views
                             }
                             else
                             {
+                                quitado = monto;
                                 item.Pagado -= monto;
                                 item.PagoId = null;
                                 monto = 0;
                                 _context.Entry(item).State = EntityState.Modified;
                             }
+                            if (estabaPagada && quitado >= 1 && item.MontoTotal - item.Pagado >= 1)
+                                revertidas++;
                             if (monto == 0) break;
                         }
+                        empeño.FechaVencimiento = Funciones.Funciones.AvanzarVencimiento(empeño, -revertidas);
 
                         if (list.Count > 0)
                         {
@@ -2236,10 +2247,6 @@ namespace Empeño.WindowsForms.Views
                                 .ToList();
                             _context.Intereses.RemoveRange(futurasImpagas);
                         }
-
-                        // C1/C2: se recalcula el vencimiento desde las cuotas que quedan pagadas, en vez de restar un mes
-                        // a ciegas por cada cuota revertida (restaba aunque la cuota no hubiera estado completa).
-                        empeño.FechaVencimiento = Funciones.Funciones.CalcularVencimiento(_context, empeño);
                     }
                     else
                     {
