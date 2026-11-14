@@ -2217,18 +2217,13 @@ namespace Empeño.WindowsForms.Views
                                 item.Pagado = 0;
                                 item.PagoId = null;
                                 _context.Entry(item).State = EntityState.Modified;
-                                empeño.FechaVencimiento = empeño.FechaVencimiento.AddMonths(-1);
                             }
                             else
                             {
-                                bool estabaPago = Math.Truncate(Math.Round(item.Pagado)) >= Math.Truncate(item.MontoTotal);
                                 item.Pagado -= monto;
                                 item.PagoId = null;
                                 monto = 0;
                                 _context.Entry(item).State = EntityState.Modified;
-                                bool ahoraNoPago = Math.Truncate(Math.Round(item.Pagado)) < Math.Truncate(item.MontoTotal);
-                                if (ahoraNoPago && estabaPago)
-                                    empeño.FechaVencimiento = empeño.FechaVencimiento.AddMonths(-1);
                             }
                             if (monto == 0) break;
                         }
@@ -2241,6 +2236,10 @@ namespace Empeño.WindowsForms.Views
                                 .ToList();
                             _context.Intereses.RemoveRange(futurasImpagas);
                         }
+
+                        // C1/C2: se recalcula el vencimiento desde las cuotas que quedan pagadas, en vez de restar un mes
+                        // a ciegas por cada cuota revertida (restaba aunque la cuota no hubiera estado completa).
+                        empeño.FechaVencimiento = Funciones.Funciones.CalcularVencimiento(_context, empeño);
                     }
                     else
                     {

@@ -408,7 +408,6 @@ namespace Empeño.WindowsForms.Views
                         item.Pagado = Math.Round(item.Pagado + paga, 2);   // redondeo a céntimo — mata el residuo float (2e-13)
                         if (Math.Truncate(Math.Round(item.Pagado)) >= Math.Truncate(item.MontoTotal))
                         {
-                            empeño.FechaVencimiento = empeño.FechaVencimiento.AddMonths(1);
                             item.Pagado = item.MontoTotal;
                         }
                         item.PagoId = pago.PagoId;
@@ -430,6 +429,10 @@ namespace Empeño.WindowsForms.Views
                         };
                         intereses.Add(valorTemp);
                     }
+
+                    // C1/C2: el vencimiento se recalcula desde los datos (Funciones.CalcularVencimiento), ya no se suma
+                    // un mes por cada cuota completada: una cuota vieja con residuo de centimos sumaba un mes de mas.
+                    empeño.FechaVencimiento = Funciones.Funciones.CalcularVencimiento(_context, empeño);
 
                     // El resto por redondeo se acumula en el interés para que MontoTotal == lo cobrado.
                     double aplicado = pagoIntereses - sobrante;
@@ -518,7 +521,6 @@ namespace Empeño.WindowsForms.Views
                         item.Pagado = Math.Round(item.Pagado + paga, 2);   // redondeo a céntimo — mata el residuo float (2e-13)
                         if (Math.Truncate(Math.Round(item.Pagado)) >= Math.Truncate(item.MontoTotal))
                         {
-                            empeño.FechaVencimiento = empeño.FechaVencimiento.AddMonths(1);
                             item.Pagado = item.MontoTotal;
                         }
                         item.PagoId = pago.PagoId;
@@ -540,6 +542,10 @@ namespace Empeño.WindowsForms.Views
                         };
                         intereses.Add(valorTemp);
                     }
+
+                    // C1/C2: el vencimiento se recalcula desde los datos (Funciones.CalcularVencimiento), ya no se suma
+                    // un mes por cada cuota completada: una cuota vieja con residuo de centimos sumaba un mes de mas.
+                    empeño.FechaVencimiento = Funciones.Funciones.CalcularVencimiento(_context, empeño);
 
                     // El resto por redondeo se acumula en el interés para que MontoTotal == lo cobrado.
                     double aplicado = pagoIntereses - sobrante;
