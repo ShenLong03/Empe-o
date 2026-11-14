@@ -755,6 +755,10 @@ namespace Empeño.WindowsForms.Funciones
                                     {
                                         empeño.Estado = Estado.Retirado;
                                     }
+                                    else if (empeño.MontoPendiente==0)
+                                    {
+                                        empeño.Estado = Estado.Cancelado;
+                                    }
                                     else
                                     {
                                         empeño.Estado = Estado.Vencido;
