@@ -3254,6 +3254,19 @@ namespace Empeño.WindowsForms.Views
                 if (!Enum.IsDefined(typeof(Estado), estado)) return new { ok = false, error = "Estado inválido." };
 
                 var antes = empeño.Estado;
+                // D2 reintegro: volver a un estado activo quita las marcas de retiro (si no, el empeño no sale en Activos y
+                // la revisión lo devuelve a Retirado/Cancelado). El vencimiento ORIGINAL se mantiene (decisión del dueño):
+                // si ya pasó, la revisión lo deja Vencido y genera las cuotas adeudadas desde la última existente (piso).
+                object retiroPrevio = null;
+                if (((Estado)estado == Estado.Vigente || (Estado)estado == Estado.Pendiente || (Estado)estado == Estado.Vencido)
+                    && (empeño.Retirado || empeño.FechaRetiro != null || empeño.RetiradoAdministrador || empeño.FechaRetiroAdministrador != null))
+                {
+                    retiroPrevio = new { empeño.Retirado, empeño.FechaRetiro, empeño.RetiradoAdministrador, empeño.FechaRetiroAdministrador };
+                    empeño.Retirado = false;
+                    empeño.FechaRetiro = null;
+                    empeño.RetiradoAdministrador = false;
+                    empeño.FechaRetiroAdministrador = null;
+                }
                 empeño.Estado = (Estado)estado;
                 empeño.EditorId = Program.EmpleadoId;
                 _context.Entry(empeño).State = EntityState.Modified;
@@ -3263,7 +3276,7 @@ namespace Empeño.WindowsForms.Views
                 {
                     Modulo = "Empeños",
                     Accion = "CambiarEstado",
-                    Valor = JsonConvert.SerializeObject(new { empeño.EmpenoId, De = antes.ToString(), A = empeño.Estado.ToString(), EmpleadoId = Program.EmpleadoId })
+                    Valor = JsonConvert.SerializeObject(new { empeño.EmpenoId, De = antes.ToString(), A = empeño.Estado.ToString(), EmpleadoId = Program.EmpleadoId, Reintegro = retiroPrevio })
                 });
                 return new { ok = true, estado = empeño.Estado.ToString() };
             }
