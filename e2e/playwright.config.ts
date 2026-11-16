@@ -8,7 +8,7 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   retries: 0,
-  timeout: 240_000,
+  timeout: 900_000,   // cada ingreso/cambio de usuario corre el barrido de intereses (minutos)
   expect: { timeout: 20_000 },
   globalSetup: require.resolve("./tests/global-setup"),
   globalTeardown: require.resolve("./tests/global-teardown"),

@@ -167,14 +167,20 @@ async function pages(): Promise<Page[]> {
   return b.contexts().flatMap((c) => c.pages());
 }
 /** Página visible: shell.html si existe, si no login.html. */
+/** login.html cuya ventana ya ingresó y quedó OCULTA (frmLoginWeb.Hide): no sirve para volver a ingresar. */
+export const usedLogins = new WeakSet<Page>();
 export async function findPage(kind: "shell" | "login", timeoutMs = 30_000): Promise<Page> {
   let found: Page | undefined;
   await waitFor(async () => {
-    const all = (await pages()).filter((p) => p.url().endsWith(`/Dashboard/${kind}.html`) && !p.isClosed());
+    const all = (await pages()).filter((p) => p.url().endsWith(`/Dashboard/${kind}.html`) && !p.isClosed() && !usedLogins.has(p));
     // Tras cerrar sesión puede quedar el login.html original (ventana oculta): preferir la página visible.
     for (const p of all.reverse()) {
-      const vis = await p.evaluate(() => document.visibilityState).catch(() => "hidden");
-      if (vis === "visible") { found = p; return true; }
+      // Un login ya usado quedó con el splash "BIENVENIDO" a la vista (ventana oculta): se descarta.
+      const st = await p.evaluate(() => ({
+        vis: document.visibilityState,
+        usado: !!document.querySelector("#splash.show"),
+      })).catch(() => ({ vis: "hidden", usado: true }));
+      if (st.vis === "visible" && !(st.usado && p.url().endsWith("/login.html"))) { found = p; return true; }
     }
     found = all[0];
     return !!found && kind === "shell";
