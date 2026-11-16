@@ -16,7 +16,8 @@ test.describe("Caja", () => {
       await test.info().attach("cierre-antes", { body: JSON.stringify(antes, null, 2), contentType: "application/json" });
       await caja.cerrarPreview();
 
-      // Empeño nuevo HOY por la UI y retiro total el mismo día (sin interés: aún no corre ninguna cuota).
+      // Empeño nuevo HOY por la UI y retiro total el mismo día. La app exige cubrir la 1ª cuota (₡5.000 sobre ₡50.000)
+      // para retirar: se usa el botón "Cancelar" del modal, que arma interés pendiente + capital completo.
       const e = new EmpenosPage(page);
       await e.open();
       const nev = new NuevoEmpenoPage(page);
@@ -29,8 +30,9 @@ test.describe("Caja", () => {
       await e.clickCobrar();
       const c = new CobroPage(page);
       await c.waitLoaded();
-      await c.setInteres(0);
-      await c.setCapital(50000);
+      await c.armarCancelacion();
+      await expect(c.capital).toHaveValue("50000");
+      const interes = parseFloat(await c.interes.inputValue());
       before = prints().length;
       await c.submit();
       await enterPin(USERS.admin.pin);
@@ -45,6 +47,8 @@ test.describe("Caja", () => {
       await caja.cerrarPreview();
       expect(despues["Monto Empeños"] - antes["Monto Empeños"]).toBeCloseTo(50000, 2);
       expect(despues["Monto Cancelados"] - antes["Monto Cancelados"]).toBeCloseTo(50000, 2);
+      expect(despues["Intereses Cobrados"] - antes["Intereses Cobrados"]).toBeCloseTo(interes, 2);
+      // "Total Acumulado" es capital en la calle: el capital salió y volvió el mismo día → no cambia.
       expect(despues["Total Acumulado"]).toBeCloseTo(antes["Total Acumulado"], 2);
     });
 });

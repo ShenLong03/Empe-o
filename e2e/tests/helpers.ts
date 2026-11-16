@@ -196,7 +196,15 @@ export function prints(): PrintEntry[] {
 export async function waitPrints(before: number, count: number, timeoutMs = 180_000): Promise<PrintEntry[]> {
   await waitFor(() => prints().length >= before + count, timeoutMs, `${count} impresión(es)`);
   const nuevas = prints().slice(before, before + count);
-  for (const p of nuevas) await waitFor(() => fs.existsSync(p.file) && fs.statSync(p.file).size > 0, 30_000, "PDF " + p.file);
+  // A veces el diálogo de Print to PDF guarda el nombre correcto pero en la carpeta de arriba
+  // (C:\tmp\empenos-wa): se busca ahí también y se mueve a e2e-prints.
+  const listo = (p: PrintEntry) => {
+    if (fs.existsSync(p.file) && fs.statSync(p.file).size > 0) return true;
+    const alt = path.join(WORK_DIR, path.basename(p.file));
+    if (fs.existsSync(alt) && fs.statSync(alt).size > 0) { try { fs.renameSync(alt, p.file); return true; } catch { return false; } }
+    return false;
+  };
+  for (const p of nuevas) await waitFor(() => listo(p), 150_000, "PDF " + p.file);   // Print to PDF puede tardar con la máquina cargada
   return nuevas;
 }
 /** Texto plano del PDF (pdf-parse). */
