@@ -108,19 +108,37 @@ export function killStrayExcel(since: Date): void {
   psCmd(`Get-Process EXCEL | Where-Object { $_.StartTime -ge [datetime]'${loc}' } | Stop-Process -Force`);
 }
 
+/** Procesos WebView2 que abrió la suite (carpeta EmpenoWebView2 + puerto de depuración): se pueden cerrar sin riesgo. */
+export function killE2eWebViews(): void {
+  psCmd(`Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*EmpenoWebView2*' -and $_.CommandLine -like '*remote-debugging-port=${CDP_PORT}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`);
+}
+function portBusy(): boolean {
+  const n = parseInt(psCmd(`@(Get-NetTCPConnection -State Listen -LocalPort ${CDP_PORT}).Count`).replace(/\D/g, "") || "0", 10);
+  return n > 0;
+}
+
 export async function launchApp(): Promise<void> {
-  killApp();
-  const exe = path.join(APP_DIR, EXE_NAME);
-  const child = spawn(exe, [], {
-    cwd: APP_DIR,
-    detached: true,
-    stdio: "ignore",
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP_PORT}` },
-  });
-  child.unref();
-  await waitFor(async () => {
-    try { const r = await fetch(CDP_URL + "/json/list"); return r.ok; } catch { return false; }
-  }, 60_000, "CDP de WebView2");
+  for (let intento = 1; intento <= 3; intento++) {
+    killApp();
+    killE2eWebViews();
+    // El navegador WebView2 anterior tarda en soltar el puerto: si se relanza antes, el nuevo arranca sin CDP.
+    await waitFor(() => !portBusy(), 30_000, "puerto " + CDP_PORT + " libre", 1000);
+    const child = spawn(path.join(APP_DIR, EXE_NAME), [], {
+      cwd: APP_DIR,
+      detached: true,
+      stdio: "ignore",
+      env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP_PORT}` },
+    });
+    child.unref();
+    try {
+      await waitFor(async () => {
+        try { const r = await fetch(CDP_URL + "/json/list"); return r.ok; } catch { return false; }
+      }, 60_000, "CDP de WebView2");
+      return;
+    } catch (e) {
+      if (intento === 3) throw e;
+    }
+  }
 }
 
 export async function waitFor(fn: () => Promise<boolean> | boolean, timeoutMs: number, what: string, everyMs = 300): Promise<void> {
@@ -175,7 +193,7 @@ export function prints(): PrintEntry[] {
   return fs.readFileSync(log, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l.replace(/^\uFEFF/, "")));
 }
 /** Espera `count` impresiones nuevas desde `before` y que cada PDF ya esté escrito. */
-export async function waitPrints(before: number, count: number, timeoutMs = 90_000): Promise<PrintEntry[]> {
+export async function waitPrints(before: number, count: number, timeoutMs = 180_000): Promise<PrintEntry[]> {
   await waitFor(() => prints().length >= before + count, timeoutMs, `${count} impresión(es)`);
   const nuevas = prints().slice(before, before + count);
   for (const p of nuevas) await waitFor(() => fs.existsSync(p.file) && fs.statSync(p.file).size > 0, 30_000, "PDF " + p.file);

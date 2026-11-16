@@ -20,6 +20,7 @@ export class VencidosPage extends BasePage {
     const r = await uia("pin", { Value: pin, ProcessId: appPid(), TimeoutMs: 6000 });
     if (!r.ok) await this.reload();
     await expect(this.rows.first()).not.toContainText("Cargando", { timeout: 60_000 });
+    await this.search.fill("");   // el buscador conserva el texto de la visita anterior
   }
 
   async reload(): Promise<void> {

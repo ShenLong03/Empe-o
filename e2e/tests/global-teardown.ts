@@ -1,13 +1,14 @@
 import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import { WORK_DIR, appPids, disconnect, killApp, killStrayExcel, loadRunState, saveRunState } from "./helpers";
+import { WORK_DIR, appPids, disconnect, killApp, killE2eWebViews, killStrayExcel, loadRunState, saveRunState } from "./helpers";
 import { sessionLog } from "./session";
 
 export default async function globalTeardown(): Promise<void> {
   const st = loadRunState();
   await disconnect();
   killApp();
+  killE2eWebViews();
   if (st.watcherPid) {
     try { execFileSync("taskkill", ["/PID", String(st.watcherPid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }); } catch { /* ya terminó */ }
   }

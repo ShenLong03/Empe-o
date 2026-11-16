@@ -36,14 +36,17 @@ test.describe("Cartera vencida", () => {
       expect(await v.ids()).toEqual([990014]);
       await v.filtrar("909990003");
       expect(await v.ids()).toEqual([990014]);
-      // Número real con exacto + "empieza con": el exacto va primero.
-      const todos = (await (async () => { await v.filtrar(""); return v.ids(); })());
+      // Número real de la cartera con otros que EMPIEZAN igual: el exacto va primero y luego los "empieza con".
+      await v.filtrar("");
+      const todos = await v.ids();
       const base = todos.find((id) => todos.some((o) => o !== id && String(o).startsWith(String(id))));
+      test.info().annotations.push({ type: "C5 número con prefijo", description: String(base ?? "sin caso en la cartera") });
       if (base) {
         await v.filtrar(String(base));
         const r = await v.ids();
         expect(r[0]).toBe(base);
-        expect(r.every((id) => String(id).startsWith(String(base)) || id === base || true)).toBe(true);
+        const prefijo = r.filter((id) => String(id).startsWith(String(base)));
+        expect(r.slice(0, prefijo.length)).toEqual(prefijo);
       }
       await v.filtrar("zzzz-no-existe");
       await expect(v.rows.first()).toContainText("Sin coincidencias");

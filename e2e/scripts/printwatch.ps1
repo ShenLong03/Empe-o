@@ -53,11 +53,19 @@ while ($true) {
     if ($dlg -ne [IntPtr]::Zero) {
       $n++
       $file = Join-Path $OutDir ("print-{0:D3}-{1}.pdf" -f $n, (Get-Date -Format "HHmmss"))
-      $edit = [PW]::FileNameEdit($dlg)
-      [void][PW]::SendMessage($edit, 0x000C, [IntPtr]::Zero, $file)                       # WM_SETTEXT
-      Start-Sleep -Milliseconds 200
-      $save = [PW]::GetDlgItem($dlg, 1)                                                   # botón Guardar (IDOK)
-      [void][PW]::PostMessage($save, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)              # BM_CLICK
+      # El diálogo recién creado todavía pone su nombre por defecto: esperar a que termine de inicializar,
+      # escribir la ruta, pulsar Guardar y reintentar si el diálogo sigue abierto.
+      Start-Sleep -Milliseconds 900
+      for ($try = 1; $try -le 4; $try++) {
+        if (-not [PW]::IsWindowVisible($dlg)) { break }
+        $edit = [PW]::FileNameEdit($dlg)
+        [void][PW]::SendMessage($edit, 0x000C, [IntPtr]::Zero, $file)                     # WM_SETTEXT
+        Start-Sleep -Milliseconds 400
+        $save = [PW]::GetDlgItem($dlg, 1)                                                 # botón Guardar (IDOK)
+        [void][PW]::PostMessage($save, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)            # BM_CLICK
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        while ($sw.ElapsedMilliseconds -lt 4000 -and [PW]::IsWindowVisible($dlg)) { Start-Sleep -Milliseconds 200 }
+      }
       $procId = 0; [void][PW]::GetWindowThreadProcessId($dlg, [ref]$procId)
       $line = ConvertTo-Json -Compress -InputObject ([pscustomobject]@{ n = $n; file = $file; at = (Get-Date -Format "yyyy-MM-ddTHH:mm:ss.fff"); title = [PW]::Txt($dlg); pid = $procId })
       Add-Content -Path $log -Value $line -Encoding UTF8
