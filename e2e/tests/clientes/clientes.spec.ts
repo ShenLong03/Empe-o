@@ -19,7 +19,7 @@ test.describe("Clientes", () => {
       await c.editarNombre("E2E NOMBRE CORREGIDO");
       await c.expectModalClosed("ceov", 30_000);
       expect(pinPedido).toBe(false);
-      await expect(c.row("E2E NOMBRE CORREGIDO").first()).toBeVisible();
+      await c.find("E2E NOMBRE CORREGIDO");   // la lista recargada muestra el nombre nuevo
 
       const cli = sqlOne("SELECT Nombre FROM Clientes WHERE Identificacion='909990002'");
       expect(cli.Nombre).toBe("E2E NOMBRE CORREGIDO");
