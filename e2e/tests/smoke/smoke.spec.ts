@@ -11,6 +11,7 @@ test.describe("Smoke de toda la app", () => {
   test("Ingreso de administrador y de empleado; cerrar sesión vuelve al ingreso",
     { tag: ["@high", "@e2e", "@grupoB", "@smoke", "@SMOKE-E2E-001"] },
     async ({ app }) => {
+      test.setTimeout(45 * 60_000);   // 2 ingresos más, cada uno con barrido de intereses (3–14 min medido)
       let page = await app.as("admin");
       await expect(page.locator("#uname")).toHaveText("Admin");
       await expect(page.locator("#kpis .kpi").first()).toBeVisible({ timeout: 30_000 });
@@ -29,7 +30,9 @@ test.describe("Smoke de toda la app", () => {
       const e = new EmpenosPage(page);
       await e.open();
       await e.filter("Activos");
-      expect(parseInt((await page.locator("#n-act").innerText()).replace(/\D/g, ""), 10)).toBeGreaterThan(0);
+      // El conteo llega con la respuesta de loadEmpenos: esperar a que se pinte.
+      await expect.poll(async () => parseInt((await page.locator("#n-act").innerText()).replace(/\D/g, "") || "0", 10), { timeout: 60_000 })
+        .toBeGreaterThan(0);
       await e.searchFor("909990001");
       const ids = await e.listedIds();
       expect(ids.length).toBeGreaterThan(0);

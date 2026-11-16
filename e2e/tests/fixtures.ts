@@ -28,7 +28,9 @@ export const test = base.extend<{ app: App }>({
     };
     const app: App = {
       as: async (who, opts) => {
-        if (tracing && opts?.fresh) { try { await ctx!.tracing.stop(); } catch { /* reinicio de la app */ } tracing = false; }
+        // El trace con capturas sobre una página NUEVA del WebView2 (shell tras ingresar) la deja colgada:
+        // se corta antes de cualquier ingreso y se reanuda sobre el shell que queda.
+        if (tracing) { try { await ctx!.tracing.stop(); } catch { /* reinicio de la app */ } tracing = false; }
         current = await loginAs(who, opts);
         await startTrace(current);
         return current;
