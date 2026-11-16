@@ -17,6 +17,8 @@ test.describe("Empeños", () => {
       await e.open();
       await e.filter("Todo");
       await e.searchFor("175");
+      // La búsqueda en "Todo" va al servidor (≈4.300 empeños): esperar a que llegue la respuesta.
+      await expect.poll(() => e.listedIds(), { timeout: 60_000 }).toContain(175);
       const ids = await e.listedIds();
       await test.info().attach("ids-175", { body: ids.join(","), contentType: "text/plain" });
       expect(ids[0]).toBe(175);
