@@ -118,6 +118,7 @@ function portBusy(): boolean {
 }
 
 export async function launchApp(): Promise<void> {
+  saveRunState({ launches: (loadRunState().launches || 0) + 1 });
   for (let intento = 1; intento <= 3; intento++) {
     killApp();
     killE2eWebViews();
@@ -176,10 +177,11 @@ export async function findPage(kind: "shell" | "login", timeoutMs = 30_000): Pro
     // Tras cerrar sesión puede quedar el login.html original (ventana oculta): preferir la página visible.
     for (const p of all.reverse()) {
       // Un login ya usado quedó con el splash "BIENVENIDO" a la vista (ventana oculta): se descarta.
-      const st = await p.evaluate(() => ({
-        vis: document.visibilityState,
-        usado: !!document.querySelector("#splash.show"),
-      })).catch(() => ({ vis: "hidden", usado: true }));
+      // evaluate() sobre una ventana OCULTA del WebView2 puede no responder nunca: se corta a los 3 s.
+      const st = await Promise.race([
+        p.evaluate(() => ({ vis: document.visibilityState, usado: !!document.querySelector("#splash.show") })),
+        new Promise<{ vis: string; usado: boolean }>((r) => setTimeout(() => r({ vis: "hidden", usado: true }), 3000)),
+      ]).catch(() => ({ vis: "hidden", usado: true }));
       if (st.vis === "visible" && !(st.usado && p.url().endsWith("/login.html"))) { found = p; return true; }
     }
     found = all[0];

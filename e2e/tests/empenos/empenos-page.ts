@@ -43,8 +43,11 @@ export class EmpenosPage extends BasePage {
   async openEmpeno(id: number, chip: "Activos" | "Todo" = "Activos"): Promise<void> {
     await this.filter(chip);
     await this.searchFor(String(id));
-    await this.row(id).click();
-    await expect(this.detail.locator(".fhead .big")).toContainText(`#${id}`);
+    // Tras un cobro/cancelación la lista se repinta sola (y deselecciona): reintentar la selección.
+    await expect(async () => {
+      await this.row(id).click({ timeout: 5_000 });
+      await expect(this.detail.locator(".fhead .big")).toContainText(`#${id}`, { timeout: 5_000 });
+    }).toPass({ timeout: 60_000 });
     // La ficha termina de cargar cuando llegan las cuotas (empenoDet).
     await expect(this.detail.getByText("Cargando…")).toHaveCount(0, { timeout: 60_000 });
   }

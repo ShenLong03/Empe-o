@@ -8,19 +8,29 @@ import { USERS, enterPin, prints, sqlOne, waitPrints } from "../helpers";
 import { logout } from "../session";
 
 test.describe("Smoke de toda la app", () => {
-  test("Ingreso de administrador y de empleado; cerrar sesión vuelve al ingreso",
+  test("Administrador: sesión activa y Tablero con indicadores",
     { tag: ["@high", "@e2e", "@grupoB", "@smoke", "@SMOKE-E2E-001"] },
     async ({ app }) => {
-      test.setTimeout(45 * 60_000);   // 2 ingresos más, cada uno con barrido de intereses (3–14 min medido)
-      let page = await app.as("admin");
+      const page = await app.as("admin");
       await expect(page.locator("#uname")).toHaveText("Admin");
+      await new EmpenosPage(page).nav("Tablero");    // la sesión viene de otra vista
       await expect(page.locator("#kpis .kpi").first()).toBeVisible({ timeout: 30_000 });
-      page = await app.as("yendry");
+    });
+
+  // Corre en el proyecto "empleado" (después de todo lo de Admin) y es lo ÚLTIMO de la corrida: cierra sesión.
+  test("Empleada: sesión de Yendry con lista de empeños; cerrar sesión vuelve al ingreso",
+    { tag: ["@high", "@e2e", "@grupoB", "@smoke", "@empleado", "@SMOKE-E2E-008"] },
+    async ({ app }) => {
+      const page = await app.as("yendry");
       await expect(page.locator("#uname")).toHaveText("Yendry");
+      const e = new EmpenosPage(page);
+      await e.open();
+      await e.filter("Activos");
+      await expect.poll(async () => parseInt((await page.locator("#n-act").innerText()).replace(/\D/g, "") || "0", 10), { timeout: 60_000 })
+        .toBeGreaterThan(0);
       const login = await logout(page);
       await expect(login.getByRole("button", { name: "Ingresar" })).toBeVisible();
-      page = await app.as("admin");
-      await expect(page.locator("#uname")).toHaveText("Admin");
+      await expect(login.getByPlaceholder("Tu usuario")).toBeVisible();
     });
 
   test("Empeños: lista por chips y búsqueda por cédula",
@@ -29,13 +39,15 @@ test.describe("Smoke de toda la app", () => {
       const page = await app.as("admin");
       const e = new EmpenosPage(page);
       await e.open();
+      await e.search.fill("");   // la sesión compartida conserva la búsqueda del test anterior
       await e.filter("Activos");
       // El conteo llega con la respuesta de loadEmpenos: esperar a que se pinte.
       await expect.poll(async () => parseInt((await page.locator("#n-act").innerText()).replace(/\D/g, "") || "0", 10), { timeout: 60_000 })
         .toBeGreaterThan(0);
       await e.searchFor("909990001");
+      // La búsqueda por cédula se resuelve en el servidor: esperar la respuesta.
+      await expect.poll(() => e.listedIds(), { timeout: 60_000 }).not.toHaveLength(0);
       const ids = await e.listedIds();
-      expect(ids.length).toBeGreaterThan(0);
       expect(ids.every((id) => id >= 990000)).toBe(true);
     });
 
@@ -112,7 +124,7 @@ test.describe("Smoke de toda la app", () => {
       expect(await page.locator("#arq-rows tr").count()).toBeGreaterThan(0);
     });
 
-  test("Bitácora con PIN de administrador muestra registros; cerrar sesión",
+  test("Bitácora con PIN de administrador muestra registros",
     { tag: ["@high", "@e2e", "@grupoB", "@smoke", "@SMOKE-E2E-007"] },
     async ({ app }) => {
       const page = await app.as("admin");
@@ -121,8 +133,5 @@ test.describe("Smoke de toda la app", () => {
       await expect(page.locator("#crumbtxt")).toHaveText("Bitácora");
       await expect(page.locator("#bit-rows tr").first()).not.toContainText("Cargando", { timeout: 60_000 });
       await expect(page.locator("#bit-rows tr").first()).not.toContainText("Sin registros");
-      const login = await logout(page);
-      await expect(login.getByPlaceholder("Tu usuario")).toBeVisible();
-
     });
 });

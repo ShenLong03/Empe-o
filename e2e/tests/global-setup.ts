@@ -3,9 +3,8 @@ import * as fs from "fs";
 import * as path from "path";
 import {
   APP_DIR, BACKUP, BUILD_DIR, DB, DB_DIR, EXE_NAME, PRINTS_DIR, WORK_DIR,
-  killApp, launchApp, saveRunState, sql, sqlFile,
+  killApp, saveRunState, sql, sqlFile,
 } from "./helpers";
-import { loginAs } from "./session";
 
 /** Copia el build a e2e-app (si cambió) y apunta SU config a EmpenoE2E. Nunca toca bin\*\*.exe.config del repo. */
 function prepareAppCopy(): void {
@@ -71,9 +70,7 @@ export default async function globalSetup(): Promise<void> {
     fs.writeFileSync(path.join(WORK_DIR, "e2e-seed.json"), JSON.stringify(seed[seed.length - 1], null, 2));
   }
   const watcherPid = startPrintWatcher();
-  saveRunState({ startedAt: new Date().toISOString(), watcherPid, printer, fast });
-  await launchApp();
-  // Primer ingreso del día: corre la reparación única + el barrido de intereses (genera las cuotas al día).
-  await loginAs("admin", { firstOfDay: true });
-  if (!fast) sql(`BACKUP DATABASE ${DB} TO DISK='${snap}' WITH INIT, COPY_ONLY; SELECT 1 ok;`, "master");
+  fs.rmSync(path.join(WORK_DIR, "e2e-run.json"), { force: true });
+  saveRunState({ startedAt: new Date().toISOString(), watcherPid, printer, fast, launches: 0, logins: [] });
+  // La app NO se abre acá: la abre UNA vez el fixture de worker `session` (fixtures.ts) y entra como Admin.
 }

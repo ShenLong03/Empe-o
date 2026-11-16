@@ -1,20 +1,34 @@
 import { test as base, Page, BrowserContext } from "@playwright/test";
 import * as fs from "fs";
-import { browser, sql } from "./helpers";
+import { CDP_URL, browser, currentShell, launchApp, sql } from "./helpers";
 import { loginAs, UserKey } from "./session";
 
 /**
- * La app no la abre Playwright: se conecta por CDP al WebView2. Por eso las capturas/trace de fallo
- * no salen solas del fixture `page`; este fixture `app` las adjunta (screenshot + trace + desktop) al fallar.
+ * UNA sola app para toda la corrida: el fixture de worker `session` la abre (si no está corriendo), se conecta
+ * por CDP y entra como Admin una vez. Cada test reusa esa misma sesión (navega dentro del dashboard y limpia
+ * los modales entre tests). Solo se relanza si la conexión CDP/WebView2 murió (recuperación).
+ * Las capturas/trace de fallo se adjuntan desde acá porque la página no la abre Playwright.
  */
 type App = {
-  /** Entra como el usuario pedido (reusa la sesión si ya es ese) y devuelve shell.html. */
-  as: (who: UserKey, opts?: { fresh?: boolean }) => Promise<Page>;
+  /** Devuelve shell.html con `who` logueado; reusa la sesión si ya es ese usuario (no re-ingresa). */
+  as: (who: UserKey) => Promise<Page>;
   page: () => Page;
 };
 
-export const test = base.extend<{ app: App }>({
-  app: async ({}, use, testInfo) => {
+async function cdpVivo(): Promise<boolean> {
+  try { const r = await fetch(CDP_URL + "/json/list"); return r.ok; } catch { return false; }
+}
+
+export const test = base.extend<{ app: App }, { session: { ready: true } }>({
+  session: [async ({}, use) => {
+    if (!(await cdpVivo())) await launchApp();
+    await browser();
+    if (!(await currentShell())) await loginAs("admin", { firstOfDay: true });
+    await use({ ready: true });
+  }, { scope: "worker", timeout: 1_200_000 }],
+
+  app: async ({ session }, use, testInfo) => {
+    void session;
     let current = null as Page | null;
     let ctx = null as BrowserContext | null;
     let tracing = false;
@@ -27,23 +41,26 @@ export const test = base.extend<{ app: App }>({
       } catch { tracing = false; }
     };
     const app: App = {
-      as: async (who, opts) => {
-        // El trace con capturas sobre una página NUEVA del WebView2 (shell tras ingresar) la deja colgada:
-        // se corta antes de cualquier ingreso y se reanuda sobre el shell que queda.
-        if (tracing) { try { await ctx!.tracing.stop(); } catch { /* reinicio de la app */ } tracing = false; }
-        current = await loginAs(who, opts);
+      as: async (who) => {
+        // Recuperación: si la app o el CDP murieron, se relanza (único caso de relanzamiento).
+        if (!(await cdpVivo())) await launchApp();
+        // El trace con capturas sobre una página NUEVA del WebView2 la deja colgada: se corta antes de un ingreso.
+        if (tracing) { try { await ctx!.tracing.stop(); } catch { /* sin trace */ } tracing = false; }
+        current = await loginAs(who);
+        // Estado limpio de la UI entre tests: sin modales abiertos.
+        await current.evaluate(() => document.querySelectorAll(".cliov.show").forEach((m) => m.classList.remove("show"))).catch(() => {});
         await startTrace(current);
         return current;
       },
       page: () => { if (!current) throw new Error("app.as() no fue llamado"); return current; },
     };
-    await browser();
     await use(app);
     const failed = testInfo.status !== testInfo.expectedStatus;
-    if (failed && current && !current.isClosed()) {
+    const shot = (await currentShell().catch(() => undefined)) || current;
+    if (failed && shot && !shot.isClosed()) {
       try {
         const png = testInfo.outputPath("pantalla.png");
-        await current.screenshot({ path: png, fullPage: false });
+        await shot.screenshot({ path: png, fullPage: false, timeout: 10_000 });
         await testInfo.attach("pantalla", { path: png, contentType: "image/png" });
       } catch { /* página cerrada */ }
     }
