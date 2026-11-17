@@ -97,18 +97,10 @@ namespace Empeño.WindowsForms.Views
                         await Autenticar((string)m["user"], (string)m["pass"]);
                         break;
                     case "enter":
-                        // Como el clásico (frmBienvenida): la puesta al día de intereses corre AQUÍ y se
-                        // ESPERA, detrás del splash que ya existe. A diferencia del clásico, el splash se
-                        // cierra cuando el trabajo TERMINA, no cuando se acaba un temporizador.
-                        var progreso = new Progress<Funciones.Funciones.ReviewProgreso>(p =>
-                        {
-                            try
-                            {
-                                var _p = web.CoreWebView2.ExecuteScriptAsync(
-                                    "window.reviewProgress(" + JsonConvert.SerializeObject(p) + ")");
-                            }
-                            catch { }
-                        });
+                        // v2.5.29 (decisión del dueño): el ingreso NO espera la puesta al día de intereses de
+                        // toda la cartera. El dashboard se abre de inmediato y el barrido corre en segundo plano
+                        // (ver Funciones.IniciarBarridoEnSegundoPlano). Cada empeño se recalcula igual al
+                        // consultarlo o cobrarlo (ReviewEmpeño en cobrarInfo/empenoDet).
                         // Reparacion de una sola vez ANTES del barrido: los datos vienen migrados y solo
                         // se paso parte del historial, asi que la version anterior invento cuotas de anos
                         // que el cliente ya habia saldado en el sistema viejo y quedo cobrando de mas.
@@ -156,30 +148,14 @@ namespace Empeño.WindowsForms.Views
                                 "Correccion de intereses", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         }
 
-                        var resumen = await funciones.ReviewEmpeños(progreso);
-                        if (resumen == null || resumen.Fallo)
-                        {
-                            string aviso = "No se pudieron actualizar todos los intereses. "
-                                         + "Avisá al administrador antes de cobrar: los montos pueden estar incompletos.";
-                            await web.CoreWebView2.ExecuteScriptAsync("window.reviewError(" + JsonConvert.SerializeObject(aviso) + ")");
-                            // El fallo NO se pasa por alto en silencio: quien entra tiene que enterarse,
-                            // porque a partir de acá los intereses que vea pueden estar incompletos.
-                            MessageBox.Show(aviso, "Revisión de intereses", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        }
-                        else
-                        {
-                            await web.CoreWebView2.ExecuteScriptAsync("window.reviewOk(" + JsonConvert.SerializeObject(
-                                "Intereses al día: " + resumen.CuotasCreadas + " cuotas en " + resumen.EmpeñosRevisados + " empeños.") + ")");
-                            // Pausa breve para que el resumen del barrido se pueda LEER antes de que el
-                            // splash se vaya. Es el único lugar donde estos números quedan a la vista:
-                            // la bitácora se escribe pero nadie la lee desde la aplicación.
-                            await System.Threading.Tasks.Task.Delay(1800);
-                        }
                         var shell = new frmShell();
                         shell.Show();
                         // OJO: esta es la ventana de Application.Run. Si la cerramos, la app entera se
                         // cierra y el dashboard moriría. Se OCULTA (igual que hacía frmLogin clásico).
                         Hide();
+                        // Recién con el dashboard a la vista: barrido de toda la cartera en segundo plano, una
+                        // vez por sesión de la app, sin UI. Resultado y fallos quedan en la Bitácora.
+                        _ = Funciones.Funciones.IniciarBarridoEnSegundoPlano();
                         break;
                 }
             }

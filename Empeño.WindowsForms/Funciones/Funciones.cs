@@ -13,6 +13,7 @@ using System.Drawing;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Forms.VisualStyles;
@@ -627,6 +628,48 @@ namespace Empeño.WindowsForms.Funciones
             return actual.AddMonths(n);
         }
 
+        // v2.5.29: candado compartido por el barrido (por empeño) y por ReviewEmpeño(id): un mismo empeño nunca se
+        // revisa desde dos contextos a la vez (evita cuotas duplicadas). Sin cambios de esquema.
+        private static readonly SemaphoreSlim _candadoRevision = new SemaphoreSlim(1, 1);
+        private static readonly object _candadoBarrido = new object();
+        private static Task<ReviewResumen> _barridoSegundoPlano;
+
+        // v2.5.29: el ingreso NO espera el barrido de toda la cartera. Se lanza en segundo plano, UNA vez por sesión
+        // de la aplicación (un cambio de usuario no arranca otro). Sin UI: el resultado (revisados, cuotas, errores,
+        // duración) lo deja ReviewEmpeños en la Bitácora; acá solo se registra un fallo inesperado.
+        public static Task<ReviewResumen> IniciarBarridoEnSegundoPlano()
+        {
+            lock (_candadoBarrido)
+            {
+                if (_barridoSegundoPlano == null)
+                {
+                    _barridoSegundoPlano = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            using (var f = new Funciones())
+                                return await f.ReviewEmpeños();
+                        }
+                        catch (Exception ex)
+                        {
+                            try
+                            {
+                                await new Funciones().SaveBitacora(new ValorBitacora
+                                {
+                                    Valor = "Error en el barrido de intereses en segundo plano",
+                                    Modulo = "Revisar Empeños",
+                                    Accion = "Error"
+                                }, 1, ex.Message);
+                            }
+                            catch { }
+                            return new ReviewResumen { Fallo = true };
+                        }
+                    });
+                }
+                return _barridoSegundoPlano;
+            }
+        }
+
         public async Task<ReviewResumen> ReviewEmpeños(IProgress<ReviewProgreso> progreso = null)
         {
             var resumen = new ReviewResumen();
@@ -650,8 +693,22 @@ namespace Empeño.WindowsForms.Funciones
                         progreso?.Report(new ReviewProgreso { Total = total, Etapa = "Actualizando intereses" });
                         foreach (var empeño in empeños)
                         {
+                            // v2.5.29: el barrido corre en segundo plano mientras se cobra. El candado es POR EMPEÑO
+                            // (no por todo el barrido) para que ReviewEmpeño(id) de caja espere a lo sumo un empeño.
+                            await _candadoRevision.WaitAsync();
                             try
                             {
+                                // La lista se leyó al arrancar el barrido y puede tener minutos: se relee el empeño
+                                // DENTRO del candado (saldo, estado, vencimiento) para no pisar un cobro hecho mientras
+                                // tanto. Si ya no está activo (cancelado, retirado, borrado) no se toca.
+                                await _context.Entry(empeño).ReloadAsync();
+                                if (empeño.IsDelete || !(empeño.Estado == Estado.Vigente || empeño.Estado == Estado.Vencido
+                                        || empeño.Estado == Estado.Pendiente))
+                                {
+                                    _context.Entry(empeño).State = EntityState.Detached;
+                                    procesados++;
+                                    continue;
+                                }
                                 if (!empeño.IsDelete && (empeño.Estado == Estado.Vigente || empeño.Estado == Estado.Vencido
                                         || empeño.Estado == Estado.Pendiente))
                                 {
@@ -786,6 +843,10 @@ namespace Empeño.WindowsForms.Funciones
                                     Accion = "Error"
                                 }, 1, exEmpeño.Message);
                             }
+                            finally
+                            {
+                                _candadoRevision.Release();
+                            }
                             procesados++;
                             int pct = procesados * 100 / total;
                             // Se informa sólo cuando el porcentaje CAMBIA: en una cartera grande, avisar
@@ -834,7 +895,21 @@ namespace Empeño.WindowsForms.Funciones
         }
 
 
+        // v2.5.29: mismo candado que el barrido en segundo plano (ver _candadoRevision).
         public async Task ReviewEmpeño(int id)
+        {
+            await _candadoRevision.WaitAsync();
+            try
+            {
+                await ReviewEmpeñoSinCandado(id);
+            }
+            finally
+            {
+                _candadoRevision.Release();
+            }
+        }
+
+        private async Task ReviewEmpeñoSinCandado(int id)
         {
             try
             {
