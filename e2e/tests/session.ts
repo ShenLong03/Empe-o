@@ -1,5 +1,5 @@
 import { Page } from "@playwright/test";
-import { CDP_URL, USERS, browser, closeMsgBox, currentShell, disconnect, findPage, loadRunState, saveRunState, waitFor } from "./helpers";
+import { CDP_URL, USERS, browser, closeMsgBox, currentShell, disconnect, findPage, loadRunState, saveRunState, sqlOne, waitFor } from "./helpers";
 
 export type UserKey = keyof typeof USERS;
 export const sessionLog: string[] = [];
@@ -58,11 +58,14 @@ export async function loginAs(who: UserKey, opts: { firstOfDay?: boolean } = {})
     loginId = ids[ids.length - 1];
   }
   const login = await pageByTarget(loginId!);
+  // v2.5.29: el barrido de intereses ya no corre detrás del splash; se marca la Bitácora antes de ingresar
+  // para reconocer después la fila con que el barrido en segundo plano informa que terminó.
+  const bitAntes = Number(sqlOne("SELECT ISNULL(MAX(BitacoraId),0) m FROM Bitacoras").m);
   await login.getByPlaceholder("Tu usuario").fill(u.user);
   await login.getByPlaceholder("Tu contraseña").fill(u.pass);
   await login.getByRole("button", { name: "Ingresar" }).click();
   contarIngreso(u.user);
-  // El ingreso corre la reparación + el barrido de intereses de toda la cartera (3–14 min medidos).
+  // v2.5.29: el ingreso solo corre la reparación (una vez por base); el barrido va en segundo plano.
   // Sin sesión CDP mientras nace el shell (con CDP conectado queda colgado en about:blank): se vigila por HTTP.
   const t0 = Date.now();
   const limit = opts.firstOfDay ? 1_200_000 : 900_000;
@@ -78,6 +81,15 @@ export async function loginAs(who: UserKey, opts: { firstOfDay?: boolean } = {})
   await shell.waitForLoadState("domcontentloaded");
   await waitFor(async () => (await loggedUser(shell!)) === u.user, 60_000, "nombre de usuario en el shell");
   saveRunState({ ultimoIngresoSeg: Math.round((Date.now() - t0) / 1000) });
+  if (opts.firstOfDay) {
+    // Las pruebas parten de la cartera al día (antes lo garantizaba el splash): se espera la fila de Bitácora
+    // con que el barrido en segundo plano termina (resumen o error), con el dashboard ya abierto.
+    const tb = Date.now();
+    await waitFor(() => Number(sqlOne(`SELECT COUNT(*) n FROM Bitacoras WHERE BitacoraId > ${bitAntes}
+        AND Valor LIKE '%Revisar Empe%' AND (Valor LIKE '%revisados:%' OR Valor LIKE '%Error en%')`).n) > 0,
+      1_200_000, "fin del barrido de intereses en segundo plano", 5000);
+    saveRunState({ barridoSegundoPlanoSeg: Math.round((Date.now() - tb) / 1000) });
+  }
   return shell;
 }
 
