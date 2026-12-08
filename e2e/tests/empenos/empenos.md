@@ -29,3 +29,16 @@
 - Empeño queda Cancelado (Estado 4).
 - Los montos del PDF reimpreso son idénticos a los del original.
 - Con interés: aparece ₡10.000,00. Sin interés: no aparece la suma histórica (₡2.706,00).
+
+## Test Case: `PLAN-E2E-001` - Plan de interés bloqueado en el alta
+
+**Priority:** `critical`
+
+### Flow Steps:
+1. Nuevo empeño → cliente E2E CLIENTE PRUEBA → monto ₡40.000.
+2. Cerrar el modal sin crear.
+3. Mandar el mismo mensaje `crearEmpeno` del shell con OTRO plan activo (PIN de administrador).
+
+### Expected Result:
+- El plan = plan activo de mayor id con "Mayor" <= monto y el select está deshabilitado.
+- El servidor responde ok:false "El plan de interés no corresponde al monto…"; no se crea el empeño ni se imprime nada.

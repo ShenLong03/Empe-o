@@ -10,7 +10,7 @@
 - Chip Activos con conteo > 0; buscar 909990001 trae solo los empeños de prueba.
 
 ## Test Case: `SMOKE-E2E-003` - Crear empeño con plan automático
-- Montos ₡700.000 y ₡40.000: el plan elegido = plan activo de mayor id con "Mayor" <= monto (regla de la pantalla); se crea con PIN, imprime comprobante y queda Vigente en la base con ese plan.
+- Montos ₡700.000 y ₡40.000: el plan elegido = plan activo de mayor id con "Mayor" <= monto (regla de la pantalla) y el select del plan está deshabilitado; se crea con PIN, imprime comprobante y queda Vigente en la base con ese plan.
 
 ## Test Case: `SMOKE-E2E-004` - Clientes: lista y alta
 - Lista Todos con filas; Nuevo cliente → guardar → existe en la base.

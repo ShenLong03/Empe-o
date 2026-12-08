@@ -65,6 +65,8 @@ test.describe("Smoke de toda la app", () => {
         // Regla del front (autoPlan): plan activo de mayor id cuyo "Mayor" <= monto.
         const esperado = sqlOne(`SELECT MAX(InteresId) id FROM Interes WHERE Activo=1 AND Mayor <= ${monto}`).id;
         await expect(nev.plan).toHaveValue(String(esperado));
+        // El plan queda bloqueado: solo lo fija el monto, ningún perfil lo puede cambiar.
+        await expect(nev.plan).toBeDisabled();
         const before = prints().length;
         const r = await nev.crear(`E2E smoke empeño ${monto}`, monto);
         await waitPrints(before, 1);

@@ -1,7 +1,8 @@
 import { test, expect, attachFile } from "../fixtures";
 import { EmpenosPage } from "./empenos-page";
+import { NuevoEmpenoPage } from "./nuevo-empeno-page";
 import { CobroPage } from "../cobro/cobro-page";
-import { USERS, enterPin, pdfText, prints, sqlOne, waitPrints } from "../helpers";
+import { USERS, addMonths, ddmmyyyy, enterPin, pdfText, prints, sqlOne, waitPrints } from "../helpers";
 
 /** Montos con formato N2 (₡ en el comprobante) que aparecen en el texto del PDF. */
 function montos(t: string): string[] {
@@ -72,4 +73,51 @@ test.describe("Empeños", () => {
         }
       });
   }
+
+  test("Plan bloqueado: en el alta el plan no se puede cambiar y el servidor rechaza un plan que no corresponde al monto",
+    { tag: ["@critical", "@e2e", "@grupoA", "@empenos", "@PLAN-E2E-001"] },
+    async ({ app }) => {
+      const page = await app.as("admin");
+      const e = new EmpenosPage(page);
+      await e.open();
+      const monto = 40000;
+      const esperado = sqlOne(`SELECT MAX(InteresId) id FROM Interes WHERE Activo=1 AND Mayor <= ${monto}`).id;
+
+      // UI: el plan lo pone el monto y el select está deshabilitado.
+      const nev = new NuevoEmpenoPage(page);
+      await nev.open();
+      await nev.elegirCliente("E2E CLIENTE PRUEBA");
+      await nev.monto.fill(String(monto));
+      await expect(nev.plan).toHaveValue(String(esperado));
+      await expect(nev.plan).toBeDisabled();
+      await test.info().attach("modal-nuevo-empeno", { body: await page.locator("#nev .clicard").screenshot(), contentType: "image/png" });
+      const dlg = await nev.acceptNextDialog();   // "¿Salir sin crear el empeño?"
+      await page.locator("#nevX").click();
+      await dlg();
+      await nev.expectModalClosed("nev", 10_000);
+
+      // Servidor: el mismo mensaje del shell con OTRO plan activo (como si alguien forzara el select) se rechaza.
+      const otro = sqlOne(`SELECT MIN(InteresId) id FROM Interes WHERE Activo=1 AND InteresId <> ${esperado}`).id;
+      expect(otro).toBeTruthy();
+      const cli = sqlOne(`SELECT TOP 1 ClienteId id FROM Clientes WHERE Nombre='E2E CLIENTE PRUEBA'`).id;
+      const desc = "E2E plan que no corresponde al monto";
+      const hoy = new Date();
+      const before = prints().length;
+      await page.evaluate((m) => {
+        const w = window as any;
+        const orig = w.empenoCreado;
+        w.__crearResp = undefined;
+        w.empenoCreado = (r: any) => { w.empenoCreado = orig; w.__crearResp = r; };
+        w.chrome.webview.postMessage(JSON.stringify(m));
+      }, { type: "crearEmpeno", clienteId: cli, desc, com: "", monto, avaluo: 0, bodegaje: 0, oro: true, planId: otro,
+        fecha: ddmmyyyy(hoy), vence: ddmmyyyy(addMonths(hoy, 3)), imprimirContrato: false });
+      await enterPin(USERS.admin.pin);
+      await expect.poll(() => page.evaluate(() => (window as any).__crearResp), { timeout: 60_000 }).toBeTruthy();
+      const r = await page.evaluate(() => (window as any).__crearResp);
+      await test.info().attach("respuesta", { body: JSON.stringify({ esperado, enviado: otro, r }, null, 2), contentType: "application/json" });
+      expect(r.ok).toBe(false);
+      expect(r.error).toContain("no corresponde al monto");
+      expect(sqlOne(`SELECT COUNT(*) n FROM Empenoes WHERE Descripcion='${desc}'`).n).toBe(0);
+      expect(prints().length).toBe(before);
+    });
 });

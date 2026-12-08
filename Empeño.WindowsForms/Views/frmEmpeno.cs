@@ -3071,6 +3071,14 @@ namespace Empeño.WindowsForms.Views
             var interes = await _context.Interes.FindAsync(interesId);
             if (interes == null) return new { ok = false, error = "El plan de interés no es válido." };
 
+            // Plan BLOQUEADO por monto (regla del dueño): debe ser el plan activo de mayor InteresId cuyo umbral Mayor no
+            // supere el monto, la misma regla de autoPlan() en shell.html. Si el recibido no coincide se rechaza; no se
+            // cambia en silencio por otro plan.
+            int? planEsperado = await _context.Interes.Where(i => i.Activo && i.Mayor <= monto)
+                .OrderByDescending(i => i.InteresId).Select(i => (int?)i.InteresId).FirstOrDefaultAsync();
+            if (planEsperado == null || planEsperado.Value != interesId)
+                return new { ok = false, error = "El plan de interés no corresponde al monto. Vuelva a abrir el formulario." };
+
             // RED DE SEGURIDAD del vencimiento. La pantalla lo calcula (fecha + meses del plan), pero si llega un
             // valor imposible —vacío o no posterior a la fecha del empeño— se recalcula acá con el plazo del plan y,
             // si el plan no lo define, con el plazo por defecto de la configuración. NO bloquea: un supervisor puede
