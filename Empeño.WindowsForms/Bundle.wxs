@@ -11,7 +11,7 @@
 
   <Bundle Name="Empeños Nueva Versión"
           Manufacturer="Tico Manager"
-          Version="2.5.29"
+          Version="2.5.30"
           UpgradeCode="5415855D-87DD-449C-9678-D2092AC6395A"
           IconSourceFile="Diamante.ico">
     <!-- IconSourceFile: ícono del Setup .exe (y de su entrada en "Agregar o quitar programas").
@@ -43,7 +43,7 @@
       <!-- OJO: este SourceFile se olvida al subir de version y el bundle termina instalando
            un MSI viejo con la version nueva en la caratula. Tiene que coincidir SIEMPRE
            con el Version= de la linea 14. -->
-      <MsiPackage SourceFile="Empenos-Nueva-V2.5.29.msi" Vital="yes" />
+      <MsiPackage SourceFile="Empenos-Nueva-V2.5.30.msi" Vital="yes" />
     </Chain>
 
   </Bundle>
