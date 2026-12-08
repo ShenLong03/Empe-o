@@ -28,6 +28,8 @@ namespace Empeño.WindowsForms.Views
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(19, 18, 48);   // = --bg del tema
             Size = new Size(920, 600);
+            // Ícono de la ventana y de la barra de tareas = el del .exe (Diamante). Si falla, queda el de WinForms.
+            try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             Load += frmLoginWeb_Load;
         }
 
