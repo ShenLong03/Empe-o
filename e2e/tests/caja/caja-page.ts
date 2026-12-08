@@ -26,4 +26,28 @@ export class CajaPage extends BasePage {
     await this.page.locator("#cieCancel").click();
     await this.expectModalClosed("cierrev", 10_000);
   }
+
+  /**
+   * KPIs y movimientos del día de la vista Caja. La vista solo pide "loadCaja" la 1ª vez que se entra, así que se
+   * vuelve a pedir el mismo mensaje del shell (limpiando antes para esperar el repintado).
+   */
+  async resumen(): Promise<{ prestado: number; nEmp: number; movimientos: number; operaciones: number; ids: number[] }> {
+    await this.page.evaluate(() => {
+      document.getElementById("cajakpis")!.innerHTML = "";
+      document.getElementById("caja-movn")!.textContent = "";
+      (window as any).chrome.webview.postMessage(JSON.stringify({ type: "loadCaja" }));
+    });
+    const kpis = this.page.locator("#cajakpis .kpi");
+    await expect(kpis).toHaveCount(4, { timeout: 60_000 });
+    await expect(this.page.locator("#caja-movn")).toContainText("operaciones", { timeout: 60_000 });
+    const n = (s: string) => parseInt(s.replace(/\D/g, "") || "0", 10);
+    const prest = kpis.nth(1);
+    return {
+      prestado: money(await prest.locator(".val .num").innerText()),
+      nEmp: n(await prest.locator(".meta").innerText()),
+      movimientos: n(await kpis.nth(3).locator(".val .num").innerText()),
+      operaciones: n(await this.page.locator("#caja-movn").innerText()),
+      ids: (await this.page.locator("#caja-mov tr td:nth-child(3)").allInnerTexts()).map((t) => n(t)),
+    };
+  }
 }

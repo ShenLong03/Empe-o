@@ -32,7 +32,7 @@ namespace Empeño.WindowsForms.Dashboard
             var d = desde.Date;
             var h = hasta.Date.AddHours(23).AddMinutes(59);
 
-            var egresos = ctx.Empenos.Where(x => !x.IsDelete && x.Fecha >= d && x.Fecha <= h)
+            var egresos = ctx.Empenos.Where(x => !x.IsDelete && x.Estado != Estado.Anulado && x.Fecha >= d && x.Fecha <= h)
                 .Include(x => x.Cliente).Include(x => x.Empleado).ToList();
             var ingresos = ctx.Pago.Where(x => x.Fecha >= d && x.Fecha <= h && !x.Empeno.IsDelete)
                 .Include(x => x.Empeno.Cliente).Include(x => x.Empleado).ToList();

@@ -1,5 +1,6 @@
 import { Page, Locator, expect } from "@playwright/test";
 import { BasePage } from "../base-page";
+import { money } from "../helpers";
 
 /** Vista Empeños del shell: lista, búsqueda, chips, ficha y sus acciones. */
 export class EmpenosPage extends BasePage {
@@ -58,6 +59,16 @@ export class EmpenosPage extends BasePage {
 
   async estadoBadge(): Promise<string> {
     return ((await this.detail.locator(".fhead .badge").textContent()) || "").trim();
+  }
+
+  /** Mini-contadores del día del toolbar (#emp-dia): "Prestado hoy" y su "N empeños nuevos hoy". */
+  async diaResumen(): Promise<{ prestado: number; nEmp: number }> {
+    const st = this.page.locator("#emp-dia .mstat").first();
+    await expect(st).toBeVisible({ timeout: 60_000 });
+    return {
+      prestado: money(await st.locator(".v").innerText()),
+      nEmp: parseInt(((await st.getAttribute("title")) || "").replace(/\D/g, "") || "0", 10),
+    };
   }
 
   async clickCobrar(): Promise<void> { await this.detail.getByRole("button", { name: "Cobrar" }).click(); }

@@ -18,9 +18,10 @@ namespace Empeño.WindowsForms.Dashboard
             double intereses = ctx.Pago.Where(p => p.Fecha >= hoy && p.Fecha < man && p.TipoPago == TipoPago.Interes).Select(p => (double?)(p.Monto + (p.MontoBodega ?? 0) + (p.MontoAvaluo ?? 0))).Sum() ?? 0;
             double abonos = ctx.Pago.Where(p => p.Fecha >= hoy && p.Fecha < man && p.TipoPago == TipoPago.Principal).Select(p => (double?)p.Monto).Sum() ?? 0;
             double cobrado = ctx.Pago.Where(p => p.Fecha >= hoy && p.Fecha < man).Select(p => (double?)(p.Monto + (p.MontoBodega ?? 0) + (p.MontoAvaluo ?? 0))).Sum() ?? 0;
-            double prestado = ctx.Empenos.Where(e => !e.IsDelete && e.Fecha >= hoy && e.Fecha < man).Select(e => (double?)e.Monto).Sum() ?? 0;
+            // Un empeño anulado no salió de caja: no cuenta en lo prestado ni en los empeños del día (igual que el cierre).
+            double prestado = ctx.Empenos.Where(e => !e.IsDelete && e.Estado != Estado.Anulado && e.Fecha >= hoy && e.Fecha < man).Select(e => (double?)e.Monto).Sum() ?? 0;
             int nPagos = ctx.Pago.Count(p => p.Fecha >= hoy && p.Fecha < man);
-            int nEmp = ctx.Empenos.Count(e => !e.IsDelete && e.Fecha >= hoy && e.Fecha < man);
+            int nEmp = ctx.Empenos.Count(e => !e.IsDelete && e.Estado != Estado.Anulado && e.Fecha >= hoy && e.Fecha < man);
 
             return new
             {
@@ -55,7 +56,7 @@ namespace Empeño.WindowsForms.Dashboard
                     entra = true
                 }).ToList();
 
-            var empenos = ctx.Empenos.Where(e => !e.IsDelete && e.Fecha >= hoy && e.Fecha < man)
+            var empenos = ctx.Empenos.Where(e => !e.IsDelete && e.Estado != Estado.Anulado && e.Fecha >= hoy && e.Fecha < man)
                 .Select(e => new
                 {
                     fecha = e.Fecha,
