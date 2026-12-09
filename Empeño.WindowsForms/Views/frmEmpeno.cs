@@ -2209,29 +2209,35 @@ namespace Empeño.WindowsForms.Views
                         double monto = pago.MontoTotal;
                         var list = _context.Intereses.Where(i => i.PagoId == pago.PagoId).OrderByDescending(i => i.InteresesId).ToList();
 
+                        // C1/C2: se restan SOLO los meses que este pago había sumado: cuotas que estaban completas, a las que
+                        // se les quita >= 1 colon y quedan otra vez con saldo. Antes restaba un mes por cada cuota revertida
+                        // aunque no hubiera estado completa.
+                        int revertidas = 0;
                         foreach (var item in list)
                         {
+                            bool estabaPagada = item.MontoTotal - item.Pagado < 1;
+                            double quitado;
                             if (monto > item.Pagado)
                             {
+                                quitado = item.Pagado;
                                 monto -= item.Pagado;
                                 item.Pagado = 0;
                                 item.PagoId = null;
                                 _context.Entry(item).State = EntityState.Modified;
-                                empeño.FechaVencimiento = empeño.FechaVencimiento.AddMonths(-1);
                             }
                             else
                             {
-                                bool estabaPago = Math.Truncate(Math.Round(item.Pagado)) >= Math.Truncate(item.MontoTotal);
+                                quitado = monto;
                                 item.Pagado -= monto;
                                 item.PagoId = null;
                                 monto = 0;
                                 _context.Entry(item).State = EntityState.Modified;
-                                bool ahoraNoPago = Math.Truncate(Math.Round(item.Pagado)) < Math.Truncate(item.MontoTotal);
-                                if (ahoraNoPago && estabaPago)
-                                    empeño.FechaVencimiento = empeño.FechaVencimiento.AddMonths(-1);
                             }
+                            if (estabaPagada && quitado >= 1 && item.MontoTotal - item.Pagado >= 1)
+                                revertidas++;
                             if (monto == 0) break;
                         }
+                        empeño.FechaVencimiento = Funciones.Funciones.AvanzarVencimiento(empeño, -revertidas);
 
                         if (list.Count > 0)
                         {
@@ -2424,6 +2430,20 @@ namespace Empeño.WindowsForms.Views
             cexcel.Quit();
         }
 
+        // D8: pago de interes cobrado en la MISMA transaccion que el pago de capital de la cancelacion.
+        // frmPagar guarda primero el capital y despues el interes (SetPagaInteres), el mismo dia; por eso se busca
+        // el primer pago de interes posterior al de capital y del mismo dia. Sin el, la cancelacion fue sin interes.
+        public Pago PagoInteresDeLaCancelacion(Pago pago)
+        {
+            DateTime desde = pago.Fecha.Date;
+            DateTime hasta = desde.AddDays(1);
+            return _context.Pago
+                .Where(p => p.TipoPago == TipoPago.Interes && p.EmpenoId == pago.EmpenoId
+                         && p.PagoId > pago.PagoId && p.Fecha >= desde && p.Fecha < hasta)
+                .OrderBy(p => p.PagoId)
+                .FirstOrDefault();
+        }
+
         public async Task PrintRetiro(Empeno empeno, Pago pago)
         {
             var configuracion = await _context.Configuraciones.FirstOrDefaultAsync();
@@ -2441,10 +2461,9 @@ namespace Empeño.WindowsForms.Views
             cexcel.Cells[5, 1].value = "Tel. " + configuracion.Telefono;
             cexcel.Cells[6, 1].value = configuracion.Nombre;
             cexcel.Cells[7, 1].value = "Cédula: " + configuracion.Identificacion;
-            cexcel.Cells[8, 2].value = pago.Consecutivo + ", " + _context.Pago
-                .Where(p => p.TipoPago == TipoPago.Interes && p.EmpenoId == empeno.EmpenoId)
-                .OrderByDescending(p => p.Consecutivo)
-                .FirstOrDefault().Consecutivo;
+            // D8: el interes de ESTA cancelacion (no el ultimo pago de interes cualquiera ni la suma historica).
+            var pagoInteres = PagoInteresDeLaCancelacion(pago);
+            cexcel.Cells[8, 2].value = pagoInteres != null ? $"{pago.Consecutivo}, {pagoInteres.Consecutivo}" : pago.Consecutivo.ToString();
             cexcel.Cells[9, 2].value = usuario.Nombre;
             cexcel.Cells[10, 2].value = Program.Usuario.Usuario;
             cexcel.Cells[14, 2].value = empeno.Cliente.Identificacion;
@@ -2461,12 +2480,14 @@ namespace Empeño.WindowsForms.Views
                 cexcel.Cells[19, 1].value = empeno.Descripcion;
             }
 
-            cexcel.Cells[24, 3].value = _context.Intereses.Where(i => i.EmpenoId == empeno.EmpenoId).Sum(i => i.Monto).ToString("N2");
+            // D8: igual que el comprobante original (frmPagar.PrintRetiro): el interes cobrado en esta cancelacion,
+            // o la linea VACIA si se cancelo sin interes; el total incluye ese interes.
+            cexcel.Cells[24, 3].value = pagoInteres != null ? pagoInteres.MontoTotal.ToString("N2") : string.Empty;
             // Saldo del empeño ANTES del pago actual. En CobrarHeadless se hace `empeñoTemp.MontoPendiente -= pago.Monto`
             // ANTES de llamar a PrintRetiro, así que a esta altura MontoPendiente ya está en 0. Sumamos pago.Monto para
             // mostrar el saldo real que el cliente está pagando (lo del pedido del dueño: el saldo debe ser lo que se cobra).
             cexcel.Cells[25, 3].value = (empeno.MontoPendiente + pago.Monto).ToString("N2");
-            cexcel.Cells[26, 3].value = pago.MontoTotal.ToString("N2");
+            cexcel.Cells[26, 3].value = (pago.MontoTotal + (pagoInteres != null ? pagoInteres.MontoTotal : 0)).ToString("N2");
             cexcel.Cells[28, 3].value = "Retirado";
             cexcel.ActiveWindow.SelectedSheets.PrintOut();
             System.Threading.Thread.Sleep(300);
@@ -2490,12 +2511,10 @@ namespace Empeño.WindowsForms.Views
                 .OrderByDescending(p => p.Consecutivo)
                 .FirstOrDefault();
 
-            var pagoInteres = _context.Pago
-                .Where(p => p.TipoPago == TipoPago.Interes && p.EmpenoId == empeno.EmpenoId)
-                .OrderByDescending(p => p.Consecutivo)
-                .FirstOrDefault();
+            // D8: el interes de ESTA cancelacion; null si se cancelo sin interes (antes fallaba sin pagos de interes).
+            var pagoInteres = PagoInteresDeLaCancelacion(pago);
 
-            var consecutivo = pago.Fecha.Date == pagoInteres.Fecha.Date ? $"{pago.Consecutivo}, {pagoInteres.Consecutivo}" : pago.Consecutivo.ToString();
+            var consecutivo = pagoInteres != null ? $"{pago.Consecutivo}, {pagoInteres.Consecutivo}" : pago.Consecutivo.ToString();
 
             cexcel.Visible = false;
             cexcel.Cells[3, 1].value = configuracion.Compañia;
@@ -2520,11 +2539,12 @@ namespace Empeño.WindowsForms.Views
                 cexcel.Cells[19, 1].value = empeno.Descripcion;
             }
 
-            cexcel.Cells[24, 3].value = _context.Intereses.Where(i => i.EmpenoId == empeno.EmpenoId).Sum(i => i.Monto).ToString("N2");
+            // D8: igual que el comprobante original (frmPagar.PrintRetiro).
+            cexcel.Cells[24, 3].value = pagoInteres != null ? pagoInteres.MontoTotal.ToString("N2") : string.Empty;
             // Saldo del empeño ANTES del pago actual (mismo criterio que el otro PrintRetiro): MontoPendiente aquí ya
             // está en ~0 después del descuento, así que se recompone sumando pago.Monto para mostrar lo que se cobró.
             cexcel.Cells[25, 3].value = (empeno.MontoPendiente + pago.Monto).ToString("N2");
-            cexcel.Cells[26, 3].value = pago.MontoTotal.ToString("N2");
+            cexcel.Cells[26, 3].value = (pago.MontoTotal + (pagoInteres != null ? pagoInteres.MontoTotal : 0)).ToString("N2");
             cexcel.Cells[28, 3].value = "Retirado";
             cexcel.ActiveWindow.SelectedSheets.PrintOut();
             System.Threading.Thread.Sleep(300);
@@ -3051,6 +3071,14 @@ namespace Empeño.WindowsForms.Views
             var interes = await _context.Interes.FindAsync(interesId);
             if (interes == null) return new { ok = false, error = "El plan de interés no es válido." };
 
+            // Plan BLOQUEADO por monto (regla del dueño): debe ser el plan activo de mayor InteresId cuyo umbral Mayor no
+            // supere el monto, la misma regla de autoPlan() en shell.html. Si el recibido no coincide se rechaza; no se
+            // cambia en silencio por otro plan.
+            int? planEsperado = await _context.Interes.Where(i => i.Activo && i.Mayor <= monto)
+                .OrderByDescending(i => i.InteresId).Select(i => (int?)i.InteresId).FirstOrDefaultAsync();
+            if (planEsperado == null || planEsperado.Value != interesId)
+                return new { ok = false, error = "El plan de interés no corresponde al monto. Vuelva a abrir el formulario." };
+
             // RED DE SEGURIDAD del vencimiento. La pantalla lo calcula (fecha + meses del plan), pero si llega un
             // valor imposible —vacío o no posterior a la fecha del empeño— se recalcula acá con el plazo del plan y,
             // si el plan no lo define, con el plazo por defecto de la configuración. NO bloquea: un supervisor puede
@@ -3234,6 +3262,19 @@ namespace Empeño.WindowsForms.Views
                 if (!Enum.IsDefined(typeof(Estado), estado)) return new { ok = false, error = "Estado inválido." };
 
                 var antes = empeño.Estado;
+                // D2 reintegro: volver a un estado activo quita las marcas de retiro (si no, el empeño no sale en Activos y
+                // la revisión lo devuelve a Retirado/Cancelado). El vencimiento ORIGINAL se mantiene (decisión del dueño):
+                // si ya pasó, la revisión lo deja Vencido y genera las cuotas adeudadas desde la última existente (piso).
+                object retiroPrevio = null;
+                if (((Estado)estado == Estado.Vigente || (Estado)estado == Estado.Pendiente || (Estado)estado == Estado.Vencido)
+                    && (empeño.Retirado || empeño.FechaRetiro != null || empeño.RetiradoAdministrador || empeño.FechaRetiroAdministrador != null))
+                {
+                    retiroPrevio = new { empeño.Retirado, empeño.FechaRetiro, empeño.RetiradoAdministrador, empeño.FechaRetiroAdministrador };
+                    empeño.Retirado = false;
+                    empeño.FechaRetiro = null;
+                    empeño.RetiradoAdministrador = false;
+                    empeño.FechaRetiroAdministrador = null;
+                }
                 empeño.Estado = (Estado)estado;
                 empeño.EditorId = Program.EmpleadoId;
                 _context.Entry(empeño).State = EntityState.Modified;
@@ -3243,7 +3284,7 @@ namespace Empeño.WindowsForms.Views
                 {
                     Modulo = "Empeños",
                     Accion = "CambiarEstado",
-                    Valor = JsonConvert.SerializeObject(new { empeño.EmpenoId, De = antes.ToString(), A = empeño.Estado.ToString(), EmpleadoId = Program.EmpleadoId })
+                    Valor = JsonConvert.SerializeObject(new { empeño.EmpenoId, De = antes.ToString(), A = empeño.Estado.ToString(), EmpleadoId = Program.EmpleadoId, Reintegro = retiroPrevio })
                 });
                 return new { ok = true, estado = empeño.Estado.ToString() };
             }

@@ -13,6 +13,7 @@ using System.Drawing;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Forms.VisualStyles;
@@ -597,6 +598,78 @@ namespace Empeño.WindowsForms.Funciones
             }
             return r;
         }
+        // D1 (documento del cliente): el interes del mes siguiente corre UN DIA DESPUES de cumplido el mes.
+        // Una cuota cuyo periodo arranca HOY o despues todavia no corre: no se exige para poder abonar a capital.
+        // La primera cuota (nace el dia del empeno) siempre cuenta. Tambien neutraliza las cuotas que v2.5.22-2.5.24
+        // ya crearon el mismo dia de corte. El inicio del periodo sale del ancla Fecha.AddMonths(k-1), igual que la
+        // generacion, para que los cortes 29/30/31 no se corran un dia (FechaVencimiento.AddMonths(-1) si se correria).
+        public static bool CuotaAunNoCorre(Empeno empeño, Intereses cuota)
+        {
+            int k = (cuota.FechaVencimiento.Year * 12 + cuota.FechaVencimiento.Month)
+                  - (empeño.Fecha.Year * 12 + empeño.Fecha.Month);
+            if (k < 2)
+                return false;
+            return empeño.Fecha.AddMonths(k - 1).Date >= DateTime.Today;
+        }
+
+        // C1/C2: mueve el vencimiento n meses (n < 0 al anular) partiendo del Vence GUARDADO, que puede ser una edicion
+        // manual y se respeta. n = cuotas que el pago completo de verdad (le aplico >= 1 colon y quedo con saldo < 1).
+        // Si el Vence actual cae en el ancla del empeno (Fecha.AddMonths(m)), se recalcula desde el ancla para no perder
+        // el dia de corte 29/30/31 (31/08 -> 30/11 -> 31/12); si no (editado a mano), se mueve en UNA sola llamada.
+        public static DateTime AvanzarVencimiento(Empeno empeño, int n)
+        {
+            if (n == 0)
+                return empeño.FechaVencimiento;
+            DateTime ancla = empeño.Fecha.Date;
+            DateTime actual = empeño.FechaVencimiento;
+            int m = (actual.Year * 12 + actual.Month) - (ancla.Year * 12 + ancla.Month);
+            if (actual.Date == ancla.AddMonths(m))
+                return ancla.AddMonths(m + n);
+            return actual.AddMonths(n);
+        }
+
+        // v2.5.29: candado compartido por el barrido (por empeño) y por ReviewEmpeño(id): un mismo empeño nunca se
+        // revisa desde dos contextos a la vez (evita cuotas duplicadas). Sin cambios de esquema.
+        private static readonly SemaphoreSlim _candadoRevision = new SemaphoreSlim(1, 1);
+        private static readonly object _candadoBarrido = new object();
+        private static Task<ReviewResumen> _barridoSegundoPlano;
+
+        // v2.5.29: el ingreso NO espera el barrido de toda la cartera. Se lanza en segundo plano, UNA vez por sesión
+        // de la aplicación (un cambio de usuario no arranca otro). Sin UI: el resultado (revisados, cuotas, errores,
+        // duración) lo deja ReviewEmpeños en la Bitácora; acá solo se registra un fallo inesperado.
+        public static Task<ReviewResumen> IniciarBarridoEnSegundoPlano()
+        {
+            lock (_candadoBarrido)
+            {
+                if (_barridoSegundoPlano == null)
+                {
+                    _barridoSegundoPlano = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            using (var f = new Funciones())
+                                return await f.ReviewEmpeños();
+                        }
+                        catch (Exception ex)
+                        {
+                            try
+                            {
+                                await new Funciones().SaveBitacora(new ValorBitacora
+                                {
+                                    Valor = "Error en el barrido de intereses en segundo plano",
+                                    Modulo = "Revisar Empeños",
+                                    Accion = "Error"
+                                }, 1, ex.Message);
+                            }
+                            catch { }
+                            return new ReviewResumen { Fallo = true };
+                        }
+                    });
+                }
+                return _barridoSegundoPlano;
+            }
+        }
+
         public async Task<ReviewResumen> ReviewEmpeños(IProgress<ReviewProgreso> progreso = null)
         {
             var resumen = new ReviewResumen();
@@ -620,8 +693,22 @@ namespace Empeño.WindowsForms.Funciones
                         progreso?.Report(new ReviewProgreso { Total = total, Etapa = "Actualizando intereses" });
                         foreach (var empeño in empeños)
                         {
+                            // v2.5.29: el barrido corre en segundo plano mientras se cobra. El candado es POR EMPEÑO
+                            // (no por todo el barrido) para que ReviewEmpeño(id) de caja espere a lo sumo un empeño.
+                            await _candadoRevision.WaitAsync();
                             try
                             {
+                                // La lista se leyó al arrancar el barrido y puede tener minutos: se relee el empeño
+                                // DENTRO del candado (saldo, estado, vencimiento) para no pisar un cobro hecho mientras
+                                // tanto. Si ya no está activo (cancelado, retirado, borrado) no se toca.
+                                await _context.Entry(empeño).ReloadAsync();
+                                if (empeño.IsDelete || !(empeño.Estado == Estado.Vigente || empeño.Estado == Estado.Vencido
+                                        || empeño.Estado == Estado.Pendiente))
+                                {
+                                    _context.Entry(empeño).State = EntityState.Detached;
+                                    procesados++;
+                                    continue;
+                                }
                                 if (!empeño.IsDelete && (empeño.Estado == Estado.Vigente || empeño.Estado == Estado.Vencido
                                         || empeño.Estado == Estado.Pendiente))
                                 {
@@ -648,7 +735,12 @@ namespace Empeño.WindowsForms.Funciones
                                         ? empeño.Intereses.Max(i => i.FechaVencimiento.Year * 12 + i.FechaVencimiento.Month)
                                         : 0;
                                     
-                                    for (int k = 1; k <= 600 && empeño.Fecha.AddMonths(k - 1).Date <= DateTime.Today; k++)
+                                    // D1: la cuota k >= 2 nace el dia DESPUES del corte (estricto '<'): el dia de corte el
+                                    // cliente paga el mes cumplido y abona sin que le corra el siguiente. La cuota 1 sigue
+                                    // naciendo el mismo dia del empeno ('<=').
+                                    for (int k = 1; k <= 600 && (k == 1
+                                            ? empeño.Fecha.AddMonths(k - 1).Date <= DateTime.Today
+                                            : empeño.Fecha.AddMonths(k - 1).Date < DateTime.Today); k++)
                                     {
                                         DateTime proxima = empeño.Fecha.AddMonths(k);
                                         int claveMes = proxima.Year * 12 + proxima.Month;
@@ -720,6 +812,10 @@ namespace Empeño.WindowsForms.Funciones
                                     {
                                         empeño.Estado = Estado.Retirado;
                                     }
+                                    else if (empeño.MontoPendiente==0)
+                                    {
+                                        empeño.Estado = Estado.Cancelado;
+                                    }
                                     else
                                     {
                                         empeño.Estado = Estado.Vencido;
@@ -746,6 +842,10 @@ namespace Empeño.WindowsForms.Funciones
                                     Modulo = "Revisar Empeños",
                                     Accion = "Error"
                                 }, 1, exEmpeño.Message);
+                            }
+                            finally
+                            {
+                                _candadoRevision.Release();
                             }
                             procesados++;
                             int pct = procesados * 100 / total;
@@ -795,7 +895,21 @@ namespace Empeño.WindowsForms.Funciones
         }
 
 
+        // v2.5.29: mismo candado que el barrido en segundo plano (ver _candadoRevision).
         public async Task ReviewEmpeño(int id)
+        {
+            await _candadoRevision.WaitAsync();
+            try
+            {
+                await ReviewEmpeñoSinCandado(id);
+            }
+            finally
+            {
+                _candadoRevision.Release();
+            }
+        }
+
+        private async Task ReviewEmpeñoSinCandado(int id)
         {
             try
             {
@@ -827,7 +941,11 @@ namespace Empeño.WindowsForms.Funciones
                                 ? empeño.Intereses.Max(i => i.FechaVencimiento.Year * 12 + i.FechaVencimiento.Month)
                                 : 0;
                             
-                            for (int k = 1; k <= 600 && empeño.Fecha.AddMonths(k - 1).Date <= DateTime.Today; k++)
+                            // D1: la cuota k >= 2 nace el dia DESPUES del corte (estricto '<'); la cuota 1 sigue
+                            // naciendo el mismo dia del empeno ('<='). Mismo criterio que el barrido masivo.
+                            for (int k = 1; k <= 600 && (k == 1
+                                    ? empeño.Fecha.AddMonths(k - 1).Date <= DateTime.Today
+                                    : empeño.Fecha.AddMonths(k - 1).Date < DateTime.Today); k++)
                             {
                                 DateTime proxima = empeño.Fecha.AddMonths(k);
                                 int claveMes = proxima.Year * 12 + proxima.Month;

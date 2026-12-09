@@ -11,7 +11,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Empeños Nueva Versión"
            Manufacturer="Tico Manager"
-           Version="2.5.24"
+           Version="2.5.30"
            UpgradeCode="99FC9FF4-D354-49BB-8E48-7A2440CC6507"
            Scope="perUser"
            Compressed="yes">
@@ -20,9 +20,10 @@
     <MajorUpgrade DowngradeErrorMessage="Ya hay una versión más reciente de Empeños Nueva Versión instalada." />
     <MediaTemplate EmbedCab="yes" />
 
-    <!-- Ícono de la app (estrella dorada con la E de Empeños). Se usa para los accesos directos
-         del Menú Inicio y del Escritorio y para el ícono del producto en "Agregar o quitar programas". -->
-    <Icon Id="AppIcon" SourceFile="Estrella.ico" />
+    <!-- Ícono de la app ("Diamante": gema blanca sobre el mosaico violeta; generado con build-diamante-ico.ps1).
+         Se usa para los accesos directos del Menú Inicio y del Escritorio y para el ícono del producto en
+         "Agregar o quitar programas". -->
+    <Icon Id="AppIcon" SourceFile="Diamante.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
 
     <!-- Instalación POR USUARIO (LocalAppData) → NO requiere administrador; el doble-clic funciona sin UAC. -->

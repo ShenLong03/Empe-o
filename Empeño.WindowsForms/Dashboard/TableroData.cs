@@ -20,7 +20,7 @@ namespace Empeño.WindowsForms.Dashboard
             var activosQ = ctx.Empenos.Where(x => !x.IsDelete && (x.Estado == Estado.Vigente || x.Estado == Estado.Pendiente || x.Estado == Estado.Vencido));
             double cartera = activosQ.Select(x => (double?)x.MontoPendiente).Sum() ?? 0;
             int activos = activosQ.Count();
-            int nuevosMes = ctx.Empenos.Count(x => !x.IsDelete && x.Fecha >= m0);
+            int nuevosMes = ctx.Empenos.Count(x => !x.IsDelete && x.Estado != Estado.Anulado && x.Fecha >= m0);
 
             var vencidosQ = ctx.Empenos.Where(x => !x.IsDelete && x.Estado == Estado.Vencido && !x.RetiradoAdministrador);
             int vencidosCount = vencidosQ.Count();
@@ -107,7 +107,7 @@ namespace Empeño.WindowsForms.Dashboard
             }
 
             var ing = ctx.Pago.Where(p => p.Fecha >= desde).Select(p => new { p.Fecha, Monto = p.Monto + (p.MontoBodega ?? 0) + (p.MontoAvaluo ?? 0) }).ToList();
-            var egr = ctx.Empenos.Where(x => !x.IsDelete && x.Fecha >= desde).Select(x => new { x.Fecha, x.Monto }).ToList();
+            var egr = ctx.Empenos.Where(x => !x.IsDelete && x.Estado != Estado.Anulado && x.Fecha >= desde).Select(x => new { x.Fecha, x.Monto }).ToList();
 
             var labels = new List<string>();
             var ingresos = new List<double>();

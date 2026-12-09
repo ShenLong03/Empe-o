@@ -11,11 +11,14 @@
 
   <Bundle Name="Empeños Nueva Versión"
           Manufacturer="Tico Manager"
-          Version="2.5.24"
-          UpgradeCode="5415855D-87DD-449C-9678-D2092AC6395A">
+          Version="2.5.30"
+          UpgradeCode="5415855D-87DD-449C-9678-D2092AC6395A"
+          IconSourceFile="Diamante.ico">
+    <!-- IconSourceFile: ícono del Setup .exe (y de su entrada en "Agregar o quitar programas").
+         LogoFile: logo de 64x64 que muestra el asistente (tema hyperlinkLicense). Ambos = "Diamante". -->
 
     <BootstrapperApplication>
-      <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl="" SuppressOptionsUI="yes" />
+      <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl="" SuppressOptionsUI="yes" LogoFile="Diamante-64.png" />
     </BootstrapperApplication>
 
     <!-- ¿Ya está instalado el Runtime de WebView2 (Evergreen, per-machine x64)? Si el valor 'pv' existe,
@@ -40,7 +43,7 @@
       <!-- OJO: este SourceFile se olvida al subir de version y el bundle termina instalando
            un MSI viejo con la version nueva en la caratula. Tiene que coincidir SIEMPRE
            con el Version= de la linea 14. -->
-      <MsiPackage SourceFile="Empenos-Nueva-V2.5.24.msi" Vital="yes" />
+      <MsiPackage SourceFile="Empenos-Nueva-V2.5.30.msi" Vital="yes" />
     </Chain>
 
   </Bundle>

@@ -139,7 +139,9 @@ namespace Empeño.WindowsForms.Views
 
             if (pagoMonto<montoPendiente)
             {
-                if ((pagoMonto > 0) && (empeño.Intereses.Sum(i => i.MontoTotal) > (empeño.Intereses.Sum(i => i.Pagado) + pagoIntereses)))
+                // D1: la cuota cuyo periodo todavia no corre no se exige para abonar (mismo criterio que montoMinimo).
+                var cuotasQueCorren = empeño.Intereses.Where(i => !Funciones.Funciones.CuotaAunNoCorre(empeño, i)).ToList();
+                if ((pagoMonto > 0) && (cuotasQueCorren.Sum(i => i.MontoTotal) > (cuotasQueCorren.Sum(i => i.Pagado) + pagoIntereses)))
                 {
                     MessageBox.Show("Para abonar a la prenda debe pagar todos los intereses pendientes de " + montoMinimo.ToString("N2"), "Alerta", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
@@ -385,7 +387,11 @@ namespace Empeño.WindowsForms.Views
 
                     double sobrante = pagoIntereses;
                     double accInteres = 0, accAvaluo = 0, accBodega = 0;
-                    var listInteres = await _context.Intereses.Where(i => i.EmpenoId == pago.EmpenoId && i.Pagado < i.Monto + (i.MontoBodega ?? 0) + (i.MontoAvaluo ?? 0)).OrderBy(i => i.FechaVencimiento).ToListAsync();
+                    // C2: una cuota con saldo menor a 1 colon (residuo float 1e-12 de versiones viejas) ya cuenta como pagada:
+                    // no entra al reparto, no recibe plata y no mueve el vencimiento. Antes el pago la "completaba" con
+                    // 1e-12 y sumaba un mes por cada una.
+                    int completadas = 0;
+                    var listInteres = await _context.Intereses.Where(i => i.EmpenoId == pago.EmpenoId && i.Monto + (i.MontoBodega ?? 0) + (i.MontoAvaluo ?? 0) - i.Pagado >= 1).OrderBy(i => i.FechaVencimiento).ToListAsync();
                     foreach (var item in listInteres)
                     {
                         if (sobrante <= 0)
@@ -406,9 +412,10 @@ namespace Empeño.WindowsForms.Views
                         item.Pagado = Math.Round(item.Pagado + paga, 2);   // redondeo a céntimo — mata el residuo float (2e-13)
                         if (Math.Truncate(Math.Round(item.Pagado)) >= Math.Truncate(item.MontoTotal))
                         {
-                            empeño.FechaVencimiento = empeño.FechaVencimiento.AddMonths(1);
                             item.Pagado = item.MontoTotal;
                         }
+                        if (paga >= 1 && item.MontoTotal - item.Pagado < 1)
+                            completadas++;
                         item.PagoId = pago.PagoId;
                         sobrante -= paga;
                         _context.Entry(item).State = EntityState.Modified;
@@ -428,6 +435,10 @@ namespace Empeño.WindowsForms.Views
                         };
                         intereses.Add(valorTemp);
                     }
+
+                    // C1/C2: el vencimiento avanza UNA vez, tantos meses como cuotas completó este pago, desde el Vence
+                    // guardado (respeta ediciones manuales; anclado al día del empeño cuando corresponde).
+                    empeño.FechaVencimiento = Funciones.Funciones.AvanzarVencimiento(empeño, completadas);
 
                     // El resto por redondeo se acumula en el interés para que MontoTotal == lo cobrado.
                     double aplicado = pagoIntereses - sobrante;
@@ -495,7 +506,11 @@ namespace Empeño.WindowsForms.Views
 
                     double sobrante = pagoIntereses;
                     double accInteres = 0, accAvaluo = 0, accBodega = 0;
-                    var listInteres = await _context.Intereses.Where(i => i.EmpenoId == pago.EmpenoId && i.Pagado < i.Monto + (i.MontoBodega ?? 0) + (i.MontoAvaluo ?? 0)).OrderBy(i => i.FechaVencimiento).ToListAsync();
+                    // C2: una cuota con saldo menor a 1 colon (residuo float 1e-12 de versiones viejas) ya cuenta como pagada:
+                    // no entra al reparto, no recibe plata y no mueve el vencimiento. Antes el pago la "completaba" con
+                    // 1e-12 y sumaba un mes por cada una.
+                    int completadas = 0;
+                    var listInteres = await _context.Intereses.Where(i => i.EmpenoId == pago.EmpenoId && i.Monto + (i.MontoBodega ?? 0) + (i.MontoAvaluo ?? 0) - i.Pagado >= 1).OrderBy(i => i.FechaVencimiento).ToListAsync();
                     foreach (var item in listInteres)
                     {
                         if (sobrante <= 0)
@@ -516,9 +531,10 @@ namespace Empeño.WindowsForms.Views
                         item.Pagado = Math.Round(item.Pagado + paga, 2);   // redondeo a céntimo — mata el residuo float (2e-13)
                         if (Math.Truncate(Math.Round(item.Pagado)) >= Math.Truncate(item.MontoTotal))
                         {
-                            empeño.FechaVencimiento = empeño.FechaVencimiento.AddMonths(1);
                             item.Pagado = item.MontoTotal;
                         }
+                        if (paga >= 1 && item.MontoTotal - item.Pagado < 1)
+                            completadas++;
                         item.PagoId = pago.PagoId;
                         sobrante -= paga;
                         _context.Entry(item).State = EntityState.Modified;
@@ -538,6 +554,10 @@ namespace Empeño.WindowsForms.Views
                         };
                         intereses.Add(valorTemp);
                     }
+
+                    // C1/C2: el vencimiento avanza UNA vez, tantos meses como cuotas completó este pago, desde el Vence
+                    // guardado (respeta ediciones manuales; anclado al día del empeño cuando corresponde).
+                    empeño.FechaVencimiento = Funciones.Funciones.AvanzarVencimiento(empeño, completadas);
 
                     // El resto por redondeo se acumula en el interés para que MontoTotal == lo cobrado.
                     double aplicado = pagoIntereses - sobrante;
@@ -955,7 +975,8 @@ namespace Empeño.WindowsForms.Views
                 var masAntigua = empeño.Intereses.Where(i => i.MontoTotal > i.Pagado).OrderBy(i => i.FechaVencimiento).FirstOrDefault();
                 interes = masAntigua != null ? (masAntigua.MontoTotal - masAntigua.Pagado) : 0;
             }
-            montoMinimo= empeño.Intereses.Where(i => i.MontoTotal > i.Pagado).Sum(i => i.MontoTotal - i.Pagado);
+            // D1: no se exige la cuota cuyo periodo todavia no corre (arranca hoy o despues).
+            montoMinimo= empeño.Intereses.Where(i => i.MontoTotal > i.Pagado && !Funciones.Funciones.CuotaAunNoCorre(empeño, i)).Sum(i => i.MontoTotal - i.Pagado);
             var intereses = interes.ToString("N2");
             txtInteresAPagar.Text = intereses;
             txtPagaInteres.Text = txtInteresAPagar.Text;
