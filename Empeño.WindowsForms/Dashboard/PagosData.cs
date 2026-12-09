@@ -28,7 +28,8 @@ namespace Empeño.WindowsForms.Dashboard
                 }).ToList();
 
             // montoMinimo = TODO el interés pendiente. Es el mínimo a pagar para poder abonar a capital.
-            double montoMinimo = e.Intereses.Where(i => i.MontoTotal > i.Pagado).Sum(i => i.MontoTotal - i.Pagado);
+            // D1: sin la cuota cuyo período todavía no corre (arranca hoy o después), igual que frmPagar.
+            double montoMinimo = e.Intereses.Where(i => i.MontoTotal > i.Pagado && !Funciones.Funciones.CuotaAunNoCorre(e, i)).Sum(i => i.MontoTotal - i.Pagado);
             var ultima = e.Intereses.OrderByDescending(o => o.InteresesId).FirstOrDefault();
             // "Próxima fecha" = la primera cuota IMPAGA que vence hoy o después. Con el devengo al inicio del
             // periodo la última cuota es la del mes en curso, así que "última + 1 mes" corría la fecha un periodo

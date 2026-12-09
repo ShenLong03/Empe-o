@@ -114,13 +114,20 @@ namespace Empeño.WindowsForms.Dashboard
             double c1 = empeñosActivos.Where(x => x.Fecha < f
                      && (!x.Retirado || (x.FechaRetiroAdministrador >= f && x.FechaRetiroAdministrador < tomorrow))).Sum(x => x.MontoPendiente);
 
-            double c2c3 = ctx.Pago.Where(p => p.Fecha >= f && p.TipoPago == TipoPago.Principal).Any()
+            // C6: los empeños hechos ESE día que ya no están activos (empeño y retiro el mismo día) ahora entran en
+            // "Monto Empeños". Su capital ya venía en el acumulado inicial por medio de su pago (c2c3): se descuenta
+            // aquí para que el acumulado del día quede EXACTAMENTE igual que antes. Igual en frmCierreCaja.ProcessClose.
+            double empeñosDiaNoActivos = ctx.Empenos.Where(x => !x.IsDelete && (x.Estado == Estado.Cancelado || x.Estado == Estado.Retirado)
+                       && x.Fecha >= f && x.Fecha < tomorrow).ToList().Sum(x => x.Monto);
+
+            double c2c3 = (ctx.Pago.Where(p => p.Fecha >= f && p.TipoPago == TipoPago.Principal).Any()
                 ? ctx.Pago.Where(p => p.Fecha >= f && p.TipoPago == TipoPago.Principal).Sum(x => x.Monto)
-                : 0;
+                : 0) - empeñosDiaNoActivos;
 
             double acumuladoInicial = c1 + vencidos + c2c3;
 
-            double montoEmpeñoDia = empeñosActivos.Where(x => !x.IsDelete && x.Fecha >= f && x.Fecha < tomorrow).ToList().Sum(x => x.Monto);
+            // C6: TODOS los empeños hechos ese día (cualquier estado salvo Anulado), no solo los que siguen activos.
+            double montoEmpeñoDia = ctx.Empenos.Where(x => !x.IsDelete && x.Estado != Estado.Anulado && x.Fecha >= f && x.Fecha < tomorrow).ToList().Sum(x => x.Monto);
 
             // Se cuenta POR PAGO (no por estado del empeño): el interés cobrado hoy entra al cierre
             // aunque el empeño quede después Retirado / Anulado / Cancelado el mismo día. Debe coincidir

@@ -1,0 +1,20 @@
+{
+  "name": "empenos-nueva-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Suite e2e con Playwright sobre el WebView2 de Empeños Nueva",
+  "scripts": {
+    "test": "playwright test",
+    "test:a": "playwright test --grep @grupoA",
+    "test:b": "playwright test --grep @grupoB",
+    "report": "playwright show-report playwright-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49.1",
+    "@types/node": "22.10.2",
+    "typescript": "5.7.2"
+  },
+  "dependencies": {
+    "pdf-parse": "^1.1.1"
+  }
+}
