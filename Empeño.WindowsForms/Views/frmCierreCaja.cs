@@ -114,9 +114,15 @@ namespace Empeño.WindowsForms.Views
             double c1 = empeñosActivos.Where(x => x.Fecha < fecha
                      && (!x.Retirado || (x.FechaRetiroAdministrador >= fecha && x.FechaRetiroAdministrador<tomorrow))).Sum(x => x.MontoPendiente);
 
-            double c2c3 = _context.Pago.Where(p => p.Fecha >= fecha && p.TipoPago == TipoPago.Principal).Any() ?
+            // C6: los empeños hechos ESE día que ya no están activos (empeño y retiro el mismo día) ahora entran en
+            // "Monto Empeños". Su capital ya venía en el acumulado inicial por medio de su pago (c2c3): se descuenta
+            // aquí para que el acumulado del día quede EXACTAMENTE igual que antes. Igual en CajaData.CierrePreview.
+            double empeñosDiaNoActivos = _context.Empenos.Where(x => !x.IsDelete && (x.Estado == Estado.Cancelado || x.Estado == Estado.Retirado)
+                       && x.Fecha >= fecha && x.Fecha < tomorrow).ToList().Sum(x => x.Monto);
+
+            double c2c3 = (_context.Pago.Where(p => p.Fecha >= fecha && p.TipoPago == TipoPago.Principal).Any() ?
                 _context.Pago.Where(p => p.Fecha >= fecha && p.TipoPago == TipoPago.Principal).Sum(x=>x.Monto)
-                : 0;
+                : 0) - empeñosDiaNoActivos;
 
             double acumuladoInicial = (c1 + (vencidos == null?0: vencidos.Value)) + c2c3;
 
@@ -126,7 +132,8 @@ namespace Empeño.WindowsForms.Views
             txtAcumuladoInicial.Text = acumuladoInicial.ToString("N2");
 
            
-            double? montoEmpeñoDia = empeñosActivos.Where(x => !x.IsDelete && x.Fecha >= fecha && x.Fecha < tomorrow).ToList().Sum(x => x.Monto);
+            // C6: TODOS los empeños hechos ese día (cualquier estado salvo Anulado), no solo los que siguen activos.
+            double? montoEmpeñoDia = _context.Empenos.Where(x => !x.IsDelete && x.Estado != Estado.Anulado && x.Fecha >= fecha && x.Fecha < tomorrow).ToList().Sum(x => x.Monto);
 
             txtMonto.Text = montoEmpeñoDia != null ? montoEmpeñoDia.Value.ToString("N2") : "0.00";
 

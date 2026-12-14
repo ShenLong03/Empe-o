@@ -39,6 +39,8 @@ namespace Empeño.WindowsForms.Views
             MinimumSize = new Size(1000, 640);
             Size = new Size(1280, 800);                 // tamaño al restaurar (no maximizado)
             Padding = new Padding(6);                   // borde agarrable para redimensionar (WndProc)
+            // Ícono de la ventana y de la barra de tareas = el del .exe (Diamante). Si falla, queda el de WinForms.
+            try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             Load += frmShell_Load;
         }
 

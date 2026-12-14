@@ -6,8 +6,10 @@ using Microsoft.Web.WebView2.Core;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -91,6 +93,7 @@ namespace Empeño.WindowsForms
         [STAThread]
         static void Main()
         {
+            FijarFormatoNumerico();
             Acceso = false;
             Application.EnableVisualStyles();
             PerfilSeedDb.CheckPerfiles();
@@ -103,6 +106,26 @@ namespace Empeño.WindowsForms
             // Ingreso NUEVO (WebView2, mismo diseño del dashboard). El login clásico (frmLogin)
             // queda intacto y se usa solo como respaldo si WebView2 no está disponible.
             Application.Run(new frmLoginWeb());
+        }
+
+        // Formato de NÚMEROS fijo para todo el proceso: punto decimal y coma de miles ("47,000.00"), igual
+        // que en las PCs de los locales, SIN depender de la configuración regional de Windows. En una PC con
+        // "Español (Costa Rica)" (coma decimal) el código que hace double.Parse("0.00") fallaba al guardar el
+        // cierre ("La cadena de entrada no tiene el formato correcto"). Solo se cambia el formato numérico:
+        // fechas/horas y el idioma de la interfaz quedan como estén en la PC. DefaultThreadCurrentCulture
+        // hace que también lo usen los hilos en segundo plano (p. ej. el barrido de intereses).
+        public static void FijarFormatoNumerico()
+        {
+            var cultura = (CultureInfo)CultureInfo.CurrentCulture.Clone();
+            var nf = cultura.NumberFormat;
+            nf.NumberDecimalSeparator = ".";
+            nf.NumberGroupSeparator = ",";
+            nf.CurrencyDecimalSeparator = ".";
+            nf.CurrencyGroupSeparator = ",";
+            nf.PercentDecimalSeparator = ".";
+            nf.PercentGroupSeparator = ",";
+            Thread.CurrentThread.CurrentCulture = cultura;
+            CultureInfo.DefaultThreadCurrentCulture = cultura;
         }
 
         public static void GetCargando(Size size, Point location) 
